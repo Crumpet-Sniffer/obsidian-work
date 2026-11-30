@@ -26,6 +26,9 @@ const MIN_INTERVAL: Duration = Duration::from_millis(1500);
 pub const HISTORY_EVERY: Duration = Duration::from_secs(2);
 const HISTORY_SECS: i64 = 120;
 
+/// One sample of the history: (unix seconds, NAS CPU %, NAS memory %, site CPU %, site memory %).
+type HistoryPoint = (i64, Option<f64>, Option<f64>, Option<f64>, Option<f64>);
+
 pub struct Sampler {
     /// None until first used, or when this platform has no figures to give.
     sys: Option<System>,
@@ -33,8 +36,8 @@ pub struct Sampler {
     last: Option<Instant>,
     disks_at: Option<Instant>,
     snapshot: Value,
-    /// The last two minutes, oldest first: (unix seconds, NAS CPU %, NAS memory %, site CPU %, site memory %).
-    history: VecDeque<(i64, Option<f64>, Option<f64>, Option<f64>, Option<f64>)>,
+    /// The last two minutes, oldest first.
+    history: VecDeque<HistoryPoint>,
 }
 
 impl Default for Sampler {

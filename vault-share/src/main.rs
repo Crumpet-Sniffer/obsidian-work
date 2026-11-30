@@ -1,4 +1,5 @@
 mod auth;
+mod coach;
 mod config;
 mod db;
 mod errors;
@@ -136,6 +137,8 @@ async fn run() -> anyhow::Result<()> {
     tokio::spawn(worker::supervise(state.clone()));
     // The rolling two minutes of CPU and memory use shown on the admin page.
     tokio::spawn(stats::keep_history(state.clone()));
+    // Fill-in answers marked before Claude Haiku reviewed blanks marked wrong: reviewed once, in the background.
+    tokio::spawn(practice::review_old_fill_answers(state.clone()));
 
     // Housekeeping: expire sessions, prune audit log (180 days) and throttle state.
     let bg = state.clone();
@@ -180,8 +183,6 @@ fn router(state: AppState) -> Router {
         .route("/v/{id}/api/ingest/claude", post(ingest::claude))
         // The exam coach waits for Claude's reply.
         .route("/v/{id}/api/practice/coach", get(practice_h::coach).post(practice_h::coach_send))
-        // So does Ask Claude.
-        .route("/v/{id}/api/practice/chat", get(practice_h::chat).post(practice_h::chat_send))
         // Grading every topic waits for the coach's grades.
         .route("/v/{id}/api/practice/coach/grades", post(practice_h::coach_grade))
         // Checking one written answer waits for Claude to mark it.
@@ -236,8 +237,10 @@ fn router(state: AppState) -> Router {
         .route("/v/{id}/api/practice/decks/{did}", get(practice_h::deck).delete(practice_h::delete_deck))
         .route("/v/{id}/api/practice/decks/{did}/progress", axum::routing::put(practice_h::deck_progress))
         .route("/v/{id}/api/practice/coach/threads/{tid}", axum::routing::delete(practice_h::coach_delete_thread))
-        .route("/v/{id}/api/practice/chat/threads/{tid}", axum::routing::delete(practice_h::chat_delete_thread))
         .route("/v/{id}/api/practice/coach/tasks/{tid}", axum::routing::delete(practice_h::coach_delete_task))
+        .route("/v/{id}/api/practice/tasks", get(practice_h::tasks))
+        .route("/v/{id}/api/practice/coach/tasks/{tid}/done", post(practice_h::task_done))
+        .route("/v/{id}/api/practice/coach/tasks/{tid}/start", post(practice_h::start_task))
         .route("/v/{id}/api/practice/resources", get(practice_h::resources))
         .route("/v/{id}/api/practice/retrieval", post(practice_h::retrieval))
         .route("/v/{id}/api/practice/sessions/{sid}/recall", post(practice_h::recall))

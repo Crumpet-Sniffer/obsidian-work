@@ -1,5 +1,5 @@
 // Practice page: questions Claude writes from the vault's notes, the question hub of past exam questions,
-// flashcards, the history of everything answered, and the exam coach. Talks to /v/{id}/api/practice/... (see
+// flashcards, every quiz answered (My Tests), and the exam coach. Talks to /v/{id}/api/practice/... (see
 // src/handlers/practice.rs). Question and feedback HTML comes from the server already sanitised.
 (() => {
   "use strict";
@@ -146,7 +146,9 @@
   }
 
   // ---------- tabs ----------
-  const TABS = ["today", "questions", "hub", "cards", "guides", "mindmaps", "retrieval", "ask", "history", "coach"];
+  /** Sections that have moved: Ask Claude is part of the exam coach, and My marks is part of My Tests. */
+  const OLD_TABS = { ask: "coach", history: "tests" };
+  const TABS = ["today", "questions", "hub", "retrieval", "tests", "cards", "guides", "mindmaps", "library", "coach"];
   // Views opened from a tab keep that tab highlighted.
   const PARENT = { quiz: null, study: "cards", report: "guides", mindmap: "mindmaps" };
   /** The tab named in the address (#hub, or #hub?years=2024 from a link with filters set). */
@@ -162,14 +164,14 @@
     $$("[data-tab]").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === tab ? "true" : "false"));
     syncTabStops();
     if (TABS.includes(name) && location.hash !== `#${name}`) history.replaceState(null, "", `#${name}`);
-    if (name === "history") loadHistory();
     if (name === "cards") loadDecks();
     if (name === "coach") coachChat.load();
-    if (name === "ask") askChat.load();
     if (name === "guides") loadReports();
     if (name === "mindmaps") loadMaps();
     if (name === "hub") loadHub();
     if (name === "retrieval") loadRetrieval();
+    if (name === "tests") loadTests();
+    if (name === "library") loadLibrary();
     if (name === "today") loadToday();
     // On a narrow screen the sections are one scrolling strip: keep the chosen one in view.
     const sel = $(`[data-tab="${tab}"]`);
@@ -204,7 +206,7 @@
     show(tabs[next].dataset.tab);
   });
   // Back and forward move between sections and in and out of a quiz (#quiz/<id>).
-  window.addEventListener("hashchange", () => { if (TABS.includes(hashTab()) || hashTab().startsWith("quiz/")) openFromHash(); });
+  window.addEventListener("hashchange", () => { if (TABS.includes(hashTab()) || OLD_TABS[hashTab()] || hashTab().startsWith("quiz/")) openFromHash(); });
   $$("[data-tab]").forEach((b) => b.addEventListener("click", () => show(b.dataset.tab)));
   // Shortcuts to a section (on Today): data-goto names it; data-goto-new also opens its "New …" sheet.
   host.addEventListener("click", (e) => {
@@ -406,6 +408,9 @@
     pick.hubTypes = choices("hub-types", types, { checked: false });
     pick.hubStyles = choices("hub-styles", (meta.styles || []).map((s) => ({ value: s, label: s })), { checked: false });
     pick.hubMarks = () => [];
+    const paperNumbers = meta.paperNumbers || [];
+    pick.hubPapers = choices("hub-papers", paperNumbers.map((p) => ({ value: p, label: p })), { checked: false });
+    $("[data-facet-papers]").hidden = !paperNumbers.length;
     const years = [...new Set(meta.papers.map((p) => p.year).filter((y) => y > 0))].sort((a, b) => b - a);
     pick.hubYears = choices("hub-years", years.map((y) => ({ value: y, label: String(y) })), { checked: false });
     pick.cardTopics = choices("card-topics", topics, { checked: false, suggest: true });
@@ -422,8 +427,6 @@
     $("[data-gen-paper-row]").hidden = !meta.profiles.length;
     genPaperChanged();
     pick.mapTopics = choices("map-topics", topics, { checked: false, suggest: true });
-    pick.askTopics = choices("ask-topics", topics, { checked: false });
-    askScope();
     drawBuilding();
     const usePapers = $("[data-gen-form] [name=use_papers]");
     usePapers.disabled = !meta.paperQuestions;
@@ -835,6 +838,21 @@
           if (!fb.blanks[i] && q.accepted && q.accepted[i]) inp.title = `Accepted: ${q.accepted[i].join(", ")}`;
         });
         li.appendChild(make("p", "small muted", `Answers: ${(q.accepted || []).map((b, i) => `(${i + 1}) ${b[0]}`).join(" · ")}`));
+        // Blanks the exact match marked wrong were looked at again by Claude Haiku: what it decided, and why.
+        if (Array.isArray(fb.reviews) && fb.reviews.length) {
+          const ul = make("ul", "pr-reviews small");
+          for (const r of fb.reviews) {
+            const given = ((ans.blanks || [])[r.blank] || "").trim();
+            const item = make("li", r.accepted ? "is-accepted" : "is-refused");
+            item.append(
+              make("strong", "", r.accepted ? `Blank ${r.blank + 1}: “${given}” accepted on review. ` : `Blank ${r.blank + 1}: “${given}” checked again, not accepted. `),
+              document.createTextNode(r.reason || ""),
+            );
+            ul.appendChild(item);
+          }
+          li.appendChild(ul);
+          li.appendChild(make("p", "pr-review-by small muted", "Blanks that did not match an accepted answer exactly were checked again by Claude Haiku, which accepts the same answer worded differently."));
+        }
       }
     } else if (q.type === "single" || q.type === "multi") {
       const list = make("div", "pr-options");
@@ -980,24 +998,9 @@
     if (a.marks === null || a.marks === undefined) top.append(make("strong", "pr-mark is-pending", fb.error ? "Not marked" : "Marking…"));
     else top.append(make("strong", `pr-mark ${a.marks === a.total ? "is-full" : a.marks === 0 ? "is-zero" : "is-part"}`, `${a.marks} / ${a.total}`));
     if (q.check && !q.attempt) top.append(make("span", "muted small", "Checked. It counts when you hand in."));
-    const explain = make("button", "small linklike", "Ask Claude to explain this");
+    const explain = make("button", "small linklike", "Ask the coach to explain this");
     explain.type = "button";
-    explain.addEventListener("click", () => {
-      const yours = q.type === "calc" ? `${fb.formula || "(no formula)"}${fb.value !== null && fb.value !== undefined ? ` = ${fmtNum(fb.value, (q.calc && q.calc.decimals) || 2)}` : ""}` : q.type === "written" ? (a.answer && a.answer.text) || "" : q.type === "fill" ? ((a.answer && a.answer.blanks) || []).join(" / ") : q.type === "single" ? q.options[a.answer && a.answer.choice] || "" : ((a.answer && a.answer.choices) || []).map((i) => q.options[i]).join("; ");
-      const text = make("div");
-      text.innerHTML = q.html;
-      const scheme = make("div");
-      scheme.innerHTML = q.schemeHtml || "";
-      const opts = q.options && q.options.length ? `\nOptions: ${q.options.map((o, i) => `${String.fromCharCode(65 + i)}) ${o}`).join("; ")}` : "";
-      const marking = [
-        a.marks !== null && a.marks !== undefined ? `Marks: ${a.marks} out of ${a.total}` : "",
-        fb.feedback ? `Feedback: ${String(fb.feedback).slice(0, 1200)}` : "",
-        fb.missed && fb.missed.length ? `Missed: ${fb.missed.join("; ").slice(0, 800)}` : "",
-        scheme.textContent.trim() ? `Mark scheme: ${scheme.textContent.trim().slice(0, 1500)}` : "",
-      ].filter(Boolean).join("\n");
-      const where = `This is question ${n + 1} of my quiz "${(quiz.data && quiz.data.title) || "Practice questions"}": ${plural(q.marks, "mark")}, ${typeLabel(q.type).toLowerCase()}${q.style ? ` (${q.style})` : ""}${q.topics.length ? `, on ${q.topics.join(", ")}` : ""}.`;
-      askClaude(`${where}\n\nExplain it to me: what the right answer is, why, and what I should have done to get full marks.\n\nQuestion: ${text.textContent.trim().slice(0, 1500)}${opts}\n\nMy answer: ${String(yours).slice(0, 2000) || "(none)"}${marking ? `\n\n${marking}` : ""}`, true, q.topics || []);
-    });
+    explain.addEventListener("click", () => askClaude(explainMessage(q, a, n), true, q.topics || []));
     top.append(explain);
     // A written answer Claude marked can be challenged once: it is marked again from scratch, point by point.
     const marked = a.marks !== null && a.marks !== undefined;
@@ -1094,6 +1097,83 @@
       box.appendChild(d);
     }
     return box;
+  }
+
+  /** The plain text of some HTML (a question, a mark scheme, feedback). */
+  const textOf = (html) => { const d = make("div"); d.innerHTML = html || ""; return d.textContent.replace(/\n{3,}/g, "\n\n").trim(); };
+  const cap = (t, n) => { t = String(t || ""); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+
+  /**
+   * What the coach is sent to explain a marked question: everything the page knows about it and its marking, so
+   * Claude can say exactly where marks went (which blank, which option, which mark scheme point) instead of guessing.
+   */
+  function explainMessage(q, a, n) {
+    const fb = a.feedback || {};
+    const ans = a.answer || {};
+    const s = quiz.data || {};
+    const L = [];
+    const total = s.items ? s.items.length : 0;
+    L.push(`Explain question ${n + 1}${total ? ` of ${total}` : ""} from my quiz "${s.title || "Practice questions"}" to me: what the right answer is and why, exactly where I lost marks, and what I should have done to get full marks. Use the marking details below; do not guess which part lost the mark.`);
+    const about = [
+      `${plural(q.marks, "mark")}`,
+      typeLabel(q.type).toLowerCase(),
+      q.style ? `question type "${q.style}"` : "",
+      q.topics && q.topics.length ? `topics: ${q.topics.join(", ")}` : "",
+      q.spec && q.spec.length ? `specification areas: ${q.spec.join(", ")}` : "",
+      q.paper ? `from the past paper ${q.paper}${q.number ? `, Q${q.number}` : ""}` : "written by Claude for practice",
+    ].filter(Boolean);
+    L.push("", `About the question: ${about.join("; ")}.`);
+    // The question, with any blanks numbered.
+    const qText = textOf(q.html).replace(/\{\{(\d+)\}\}/g, "[blank $1]");
+    L.push("", "QUESTION", cap(qText, 2000));
+    if (q.type === "fill") {
+      L.push("", "MY ANSWERS, BLANK BY BLANK");
+      const right = Array.isArray(fb.blanks) ? fb.blanks : [];
+      const reviews = Array.isArray(fb.reviews) ? fb.reviews : [];
+      (q.accepted || []).forEach((acc, i) => {
+        const given = ((ans.blanks || [])[i] || "").trim();
+        const r = reviews.find((x) => x.blank === i);
+        const verdict = !given ? "Left empty: no mark" : right[i] ? (r && r.accepted ? "Given the mark after a second check" : "Correct: mark given") : "Marked wrong: no mark";
+        L.push(`Blank ${i + 1}: I wrote "${given}". ${verdict}. Accepted answers: ${acc.map((x) => `"${x}"`).join(", ")}.${r && r.reason ? ` Review note: ${r.reason}` : ""}`);
+      });
+    } else if (q.type === "single" || q.type === "multi") {
+      const picked = q.type === "single" ? [ans.choice] : ans.choices || [];
+      L.push("", q.type === "multi" ? "THE OPTIONS (more than one could be right)" : "THE OPTIONS");
+      (q.options || []).forEach((o, i) => {
+        const tags = [(q.correct || []).includes(i) ? "a correct answer" : "", picked.includes(i) ? "I chose this" : ""].filter(Boolean);
+        const note = q.optionNotes && q.optionNotes[i] ? ` Why: ${q.optionNotes[i]}` : "";
+        L.push(`${String.fromCharCode(65 + i)}) ${o}${tags.length ? ` [${tags.join("; ")}]` : ""}${note}`);
+      });
+      if (!picked.filter((x) => x !== null && x !== undefined).length) L.push("I did not choose an option.");
+    } else if (q.type === "calc" && q.calc) {
+      const c = q.calc;
+      const dp = c.decimals ?? 2;
+      L.push("", "THE VALUES", ...(c.values || []).map((v) => `${v.label}: ${fmtNum(v.value, 6)}${v.unit ? ` ${v.unit}` : ""}`));
+      L.push("", "MY WORKING", `${fb.formula || "(no formula built)"}${fb.value !== null && fb.value !== undefined ? ` = ${fmtNum(fb.value, dp)}${c.unit ? ` ${c.unit}` : ""}` : " (not a complete formula)"}`);
+      L.push("", "THE CORRECT WORKING", `${fb.modelFormula || ""} = ${fmtNum(c.answer, dp)}${c.unit ? ` ${c.unit}` : ""}`);
+      if (fb.method && !fb.right) L.push("The marking: I used the right values but combined them the wrong way, so I got method marks only.");
+    } else {
+      L.push("", "MY ANSWER", cap(ans.text || "(no answer)", 2500));
+      if (Array.isArray(fb.evidence) && fb.evidence.length) {
+        L.push("", "THE MARKING, POINT BY POINT");
+        for (const e of fb.evidence) {
+          L.push(`${e.met ? "Met" : "Not met"}: ${e.point}${e.met && e.evidence ? ` (my words: "${e.evidence}")` : ""}${!e.met && e.said ? ` (I wrote: "${e.said}")` : ""}`);
+        }
+      } else {
+        if (fb.met && fb.met.length) L.push("", "Points I got:", ...fb.met.map((x) => `- ${x}`));
+        if (fb.missed && fb.missed.length) L.push("", "Points I missed:", ...fb.missed.map((x) => `- ${x}`));
+      }
+    }
+    L.push("", "MARKS", a.marks !== null && a.marks !== undefined ? `${a.marks} out of ${a.total}${q.check && !q.attempt ? " (checked before handing in)" : ""}` : "Not marked yet.");
+    const feedback = fb.feedback || textOf(fb.feedbackHtml);
+    if (feedback) L.push("", "THE MARKER'S FEEDBACK", cap(feedback, 1500));
+    if (fb.remarked) L.push("", "I challenged the mark and it was marked again.", fb.note ? `Note: ${fb.note}` : "");
+    if (q.explanation) L.push("", "WHY THE ANSWER IS RIGHT (from the question)", cap(q.explanation, 1000));
+    if (fb.modelHtml) L.push("", "MODEL ANSWER", cap(textOf(fb.modelHtml), 1500));
+    const scheme = textOf(q.schemeHtml);
+    if (scheme) L.push("", "MARK SCHEME", cap(scheme, 1500));
+    if (q.hint) L.push("", `The question's hint: ${q.hint}`);
+    return cap(L.join("\n").replace(/\n{3,}/g, "\n\n"), 7800);
   }
 
   /** The answer given in one question's box. */
@@ -1361,7 +1441,7 @@
   const hubQ = $("[data-hub-q]");
   const hubSort = $("[data-hub-sort]");
   const hubMore = $("[data-hub-more]");
-  const FACETS = { "hub-styles": "styles", "hub-topics": "topics", "hub-types": "types", "hub-years": "years", "hub-spec": "spec" };
+  const FACETS = { "hub-papers": "papers", "hub-styles": "styles", "hub-topics": "topics", "hub-types": "types", "hub-years": "years", "hub-spec": "spec" };
   const hubState = { shown: 0, total: 0, seq: 0 };
 
   /**
@@ -1498,6 +1578,7 @@
       years: pick.hubYears().join(","),
       spec: pick.hubSpec().join("|"),
       styles: pick.hubStyles().join("|"),
+      papers: pick.hubPapers().join("|"),
       source: f.get("source") || "",
       paper: f.get("paper") || "",
       q: hubQ.value.trim(),
@@ -1764,27 +1845,52 @@
       return;
     }
     const grid = make("ul", "pr-lib-grid");
-    for (const d of r.decks) {
-      grid.appendChild(libCard({
-        icon: "i-cards",
-        title: shortTitle(d.title),
-        status: d.status,
-        busy: "Claude is writing the cards…",
-        error: d.error || "These cards could not be made.",
-        meta: `${plural(d.cards, "card")} · ${d.due ? `${d.due} due now` : "nothing due now"}`,
-        progress: d.status === "ready" && d.cards ? { done: d.known, of: d.cards, label: `${d.known} of ${d.cards} known` } : null,
-        open: { label: d.due ? `Review ${d.due}` : "Study", run: () => study(d.id) },
-        tools: [
-          { icon: "i-download", label: "Download as a CSV file (opens in Excel; imports into Anki or Quizlet)", run: () => downloadDeck(d.id), ready: true },
-          { icon: "i-trash", label: "Delete this deck", danger: true, run: async () => {
-            if (!(await ask({ title: "Delete this deck?", body: `“${d.title}” and your progress on it will be deleted.`, confirm: "Delete deck", danger: true }))) return;
-            try { await api("DELETE", `practice/decks/${d.id}`); loadDecks(); toast("Deck deleted."); } catch (e) { toast(e.message, "error"); }
-          } },
-        ],
-      }));
-    }
+    for (const d of r.decks) grid.appendChild(deckCard(d, loadDecks));
     box.appendChild(grid);
     if (r.decks.some((d) => d.status === "generating")) decksTimer = window.setTimeout(loadDecks, 2500);
+  }
+
+  /** A deck's card in a library; `after` redraws the list it is in once the deck is deleted. */
+  function deckCard(d, after, kicker = "") {
+    return libCard({
+      icon: "i-cards",
+      kicker,
+      title: shortTitle(d.title),
+      status: d.status,
+      busy: "Claude is writing the cards…",
+      error: d.error || "These cards could not be made.",
+      meta: `${plural(d.cards, "card")} · ${d.due ? `${d.due} due now` : "nothing due now"}`,
+      progress: d.status === "ready" && d.cards ? { done: d.known, of: d.cards, label: `${d.known} of ${d.cards} known` } : null,
+      open: { label: d.due ? `Review ${d.due}` : "Study", run: () => study(d.id) },
+      tools: [
+        { icon: "i-download", label: "Download as a CSV file (opens in Excel; imports into Anki or Quizlet)", run: () => downloadDeck(d.id), ready: true },
+        { icon: "i-trash", label: "Delete this deck", danger: true, run: async () => {
+          if (!(await ask({ title: "Delete this deck?", body: `“${d.title}” and your progress on it will be deleted.`, confirm: "Delete deck", danger: true }))) return;
+          try { await api("DELETE", `practice/decks/${d.id}`); after(); toast("Deck deleted."); } catch (e) { toast(e.message, "error"); }
+        } },
+      ],
+    });
+  }
+  /** A study guide's or mind map's card in a library. */
+  function reportCard(d, after, kicker = d.kindLabel) {
+    const map = d.kind === "mind_map";
+    const noun = map ? "mind map" : "study guide";
+    return libCard({
+      icon: map ? "i-mindmap" : "i-doc",
+      kicker,
+      title: d.title,
+      status: d.status,
+      busy: map ? "Claude is mapping your notes…" : "Claude is writing it…",
+      error: d.error || (map ? "This could not be made." : "This could not be written."),
+      meta: when(d.createdAt),
+      open: { label: "Open", run: () => (map ? openMap(d.id) : openReport(d.id)) },
+      tools: [
+        { icon: "i-trash", label: `Delete this ${noun}`, danger: true, run: async () => {
+          if (!(await ask({ title: `Delete this ${noun}?`, body: `“${d.title}” will be deleted. Copies you saved in the vault are kept.`, confirm: "Delete", danger: true }))) return;
+          try { await api("DELETE", `practice/reports/${d.id}`); after(); toast(map ? "Mind map deleted." : "Study guide deleted."); } catch (e) { toast(e.message, "error"); }
+        } },
+      ],
+    });
   }
 
   const st = { deck: null, order: [], at: 0, back: false, saveTimer: 0, clock: 0, started: 0, done: false };
@@ -2106,24 +2212,7 @@
       return;
     }
     const grid = make("ul", "pr-lib-grid");
-    for (const d of reports) {
-      grid.appendChild(libCard({
-        icon: "i-doc",
-        kicker: d.kindLabel,
-        title: d.title,
-        status: d.status,
-        busy: "Claude is writing it…",
-        error: d.error || "This could not be written.",
-        meta: when(d.createdAt),
-        open: { label: "Open", run: () => openReport(d.id) },
-        tools: [
-          { icon: "i-trash", label: "Delete this study guide", danger: true, run: async () => {
-            if (!(await ask({ title: "Delete this study guide?", body: `“${d.title}” will be deleted. Copies you saved in the vault are kept.`, confirm: "Delete", danger: true }))) return;
-            try { await api("DELETE", `practice/reports/${d.id}`); loadReports(); toast("Study guide deleted."); } catch (e) { toast(e.message, "error"); }
-          } },
-        ],
-      }));
-    }
+    for (const d of reports) grid.appendChild(reportCard(d, loadReports));
     box.appendChild(grid);
     if (reports.some((d) => d.status === "generating")) reportsTimer = window.setTimeout(loadReports, 3000);
   }
@@ -2236,38 +2325,7 @@
   });
   window.addEventListener("beforeunload", () => { if (speech) speech.cancel(); });
 
-  // ---------- history ----------
-  async function loadHistory() {
-    const box = $("[data-history]");
-    if (!box.children.length) skeleton(box, 4);
-    let r;
-    try { r = await api("GET", "practice/sessions"); } catch (e) { box.textContent = e.message; doneLoading(box); return; }
-    doneLoading(box);
-    box.replaceChildren();
-    $("[data-history-clear]").hidden = !r.sessions.length;
-    if (!r.sessions.length) { box.appendChild(make("p", "muted small", "Nothing answered yet.")); return; }
-    const wrap = make("div", "table-wrap");
-    const t = make("table", "table small");
-    t.innerHTML = "<thead><tr><th>When</th><th>Questions</th><th>Score</th><th></th></tr></thead>";
-    const tb = make("tbody");
-    const STATUS = { generating: "Being written", ready: "Not handed in", marking: "Being marked", failed: "Failed" };
-    for (const s of r.sessions) {
-      const tr = make("tr");
-      tr.appendChild(make("td", "nowrap", when(s.createdAt)));
-      tr.appendChild(make("td", "", s.title));
-      tr.appendChild(make("td", "", s.status === "marked" ? `${s.score} / ${s.total} (${pct(s.score, s.total)}%)` : STATUS[s.status] || s.status));
-      const act = make("td", "actions");
-      const b = make("button", "", s.status === "ready" ? "Answer" : "Open");
-      b.type = "button";
-      b.addEventListener("click", () => openSession(s.id));
-      act.appendChild(b);
-      tr.appendChild(act);
-      tb.appendChild(tr);
-    }
-    t.appendChild(tb);
-    wrap.appendChild(t);
-    box.appendChild(wrap);
-  }
+  // ---------- clearing the answer history (on My Tests) ----------
   $("[data-history-clear]").addEventListener("click", async (e) => {
     if (!(await ask({ title: "Clear your answer history?", body: "Every set of questions you have answered in this vault is deleted, with your answers, marks and feedback. Your history and the exam coach's results start again from nothing.\n\nThe questions, flashcards, study guides and mind maps are kept. This cannot be undone.", confirm: "Clear history", danger: true }))) return;
     const btn = e.currentTarget;
@@ -2277,20 +2335,21 @@
       toast(`Cleared ${plural(r.sessions, "set")} of questions (${plural(r.answers, "answer")}).`);
       quiz.id = null;
       quiz.data = null;
-      await loadHistory();
+      await loadTests();
     } catch (err) { toast(err.message, "error"); } finally { btn.disabled = false; }
   });
 
-  // ---------- conversations: the exam coach and Ask Claude ----------
+  // ---------- the exam coach: one conversation about the notes and the marks ----------
   /** The coach's lines that set work ("SET-RETRIEVAL-QUIZ: topic"): the server takes them out of the saved reply. */
   const SET_LINE = /^\s*[*`]*SET-RETRIEVAL-QUIZ:.*$/gm;
 
   /**
-   * Send a message and read the reply as it is written: the server streams it as lines of JSON ({"delta": text},
-   * then {"done": view} or {"error": message}). onDelta gets each piece. Resolves with the conversation as saved.
+   * Send a message and read the reply as it is written: the server streams it as lines of JSON ({"delta": text}
+   * as it is written, {"status": what} for each thing looked up, then {"done": view} or {"error": message}). onDelta
+   * gets each piece of text and onStatus each look-up. Resolves with the conversation as saved.
    * A server that answers with plain JSON (an error, or no streaming) is handled the same way as api().
    */
-  async function sendStreaming(path, body, onDelta) {
+  async function sendStreaming(path, body, onDelta, onStatus = () => {}) {
     const res = await fetch(`${base}/${path}`, {
       method: "POST",
       credentials: "same-origin",
@@ -2320,6 +2379,7 @@
         let ev;
         try { ev = JSON.parse(line); } catch { continue; }
         if (typeof ev.delta === "string") onDelta(ev.delta);
+        else if (typeof ev.status === "string") onStatus(ev.status);
         else if (ev.done) view = ev.done;
         else if (ev.error) throw new ApiError(ev.error);
       }
@@ -2388,6 +2448,14 @@
       d.appendChild(body);
       const chips = sourceChips(body);
       if (chips) d.appendChild(chips);
+      if (m.steps && m.steps.length) {
+        const how = make("details", "pr-msg-steps small");
+        how.appendChild(make("summary", "", `How the coach answered (${plural(m.steps.length, "step")})`));
+        const ul = make("ul", "pr-lookups");
+        m.steps.forEach((x) => ul.appendChild(make("li", "", x)));
+        how.appendChild(ul);
+        d.appendChild(how);
+      }
       const act = make("div", "pr-msg-actions");
       const copy = make("button", "linklike small", "Copy");
       copy.type = "button";
@@ -2491,12 +2559,21 @@
       if (intro) intro.remove();
       log.appendChild(Object.assign(make("div", "pr-msg is-user"), { textContent: text }));
       const wait = make("div", "pr-msg is-coach is-streaming");
+      const steps = make("ul", "pr-lookups small");
+      steps.hidden = true;
+      steps.setAttribute("aria-label", "What the coach is looking at");
       const live = make("div", "pr-stream-text");
       const dots = make("span", "pr-typing-dots", "");
       dots.setAttribute("aria-label", thinking);
       dots.append(make("span"), make("span"), make("span"));
       live.appendChild(dots);
-      wait.appendChild(live);
+      wait.append(steps, live);
+      /** A look-up the coach is making: the last one is the one in progress. */
+      const step = (what) => {
+        steps.querySelectorAll(".is-now").forEach((li) => li.classList.remove("is-now"));
+        steps.appendChild(make("li", "is-now", what));
+        steps.hidden = false;
+      };
       log.appendChild(wait);
       log.setAttribute("aria-busy", "true");
       wait.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -2512,8 +2589,9 @@
       window.addEventListener("touchmove", stopFollowing, { once: true, passive: true });
       const paint = () => {
         frame = 0;
-        const shown = written.replace(SET_LINE, "").replace(/\n{3,}/g, "\n\n");
+        const shown = written.replace(SET_LINE, "").replace(/\n{3,}/g, "\n\n").trim();
         live.textContent = shown;
+        steps.querySelectorAll(".is-now").forEach((li) => li.classList.remove("is-now"));
         const r = wait.getBoundingClientRect();
         if (follow && r.bottom > window.innerHeight - 140) window.scrollBy({ top: r.bottom - window.innerHeight + 160 });
       };
@@ -2521,6 +2599,10 @@
         const view = await sendStreaming(`practice/${path}`, { message: text, thread: thread || "", ...extra() }, (piece) => {
           written += piece;
           if (!frame) frame = requestAnimationFrame(paint);
+        }, (what) => {
+          step(what);
+          // While it looks things up, the dots wait under the steps; text written so far stays.
+          if (!written) live.replaceChildren(dots);
         });
         if (frame) cancelAnimationFrame(frame);
         const top = wait.getBoundingClientRect().top;
@@ -2595,19 +2677,22 @@
     stats.appendChild(grid);
   }
 
+  /** The topics of what the next message is sent from (a question, a card, an idea on a mind map). */
+  let coachAbout = [];
   const coachChat = chatBox($("[data-panel=coach]"), {
     path: "coach",
     suggest: [
       "Where am I losing the most marks?",
       "What should I revise this week?",
+      "Explain the hardest idea in my notes simply, with an example.",
       "How do I write a good answer to a 9-mark question?",
-      "Which topics am I strongest in?",
-      "Quiz me with three quick questions on my weakest topic.",
+      "Test me: ask me one exam-style question and mark my answer.",
       "Set me retrieval quizzes on the topics I am struggling with.",
     ],
-    empty: "Ask the coach how you are doing, or what to revise next.",
-    thinking: "The coach is thinking",
+    empty: "Ask about anything in your notes, a question you got wrong, or how you are doing. The coach looks up what it needs and links the notes it used.",
+    thinking: "The coach is working on it",
     noteName: "Exam coach",
+    extra: () => { const topics = coachAbout; coachAbout = []; return { topics }; },
     onView: (r) => { drawStats(r.stats); drawTasks($("[data-coach-tasks]"), r.tasks || [], "coach"); drawRag(r); setGrades(r.topics); },
   });
   /** Open the coach with a message: sent straight away, or (send false) left in the box to edit first. */
@@ -2615,29 +2700,13 @@
     show("coach");
     return coachChat.ask(text, send);
   }
-
-  const askChat = chatBox($("[data-panel=ask]"), {
-    path: "chat",
-    suggest: [
-      "Summarise the main ideas of my notes.",
-      "Explain the hardest idea in my notes simply, with an example.",
-      "What are the key terms I need to know, with definitions?",
-      "Test me: ask me one exam-style question and mark my answer.",
-      "Which ideas in my notes are most likely to come up in the exam?",
-    ],
-    empty: "Ask Claude anything about your notes. Claude answers from them and links the notes it used.",
-    thinking: "Claude is reading your notes",
-    noteName: "Ask Claude",
-    extra: () => ({ topics: pick.askTopics ? pick.askTopics() : [] }),
-  });
   /**
-   * Ask Claude about something (an answer, a card, an idea on a mind map): opens the chat and sends it. With
-   * topics, "Which notes Claude reads" is set to them first, so Claude reads the notes the thing was made from.
+   * Ask the coach about something (an answer, a card, an idea on a mind map): opens it and sends the message, telling
+   * the coach which topics the thing is on so it knows where to look.
    */
   function askClaude(text, send = true, topics = []) {
-    show("ask");
-    if (topics.length) setChoices("ask-topics", topics);
-    return askChat.ask(text, send);
+    coachAbout = topics;
+    return askCoach(text, send);
   }
   /** Tick exactly these values in a choice group (when any of them is in it). */
   function setChoices(name, values) {
@@ -2648,12 +2717,6 @@
     $(`[data-choices="${name}"]`).dispatchEvent(new Event("change", { bubbles: true }));
     return true;
   }
-  /** Which notes Ask Claude reads, in its summary line. */
-  function askScope() {
-    const n = pick.askTopics ? pick.askTopics().length : 0;
-    $("[data-ask-scope]").textContent = n ? `(${plural(n, "topic")})` : "(all of your notes)";
-  }
-  $("[data-choices=ask-topics]").addEventListener("change", askScope);
 
   // ---------- mind maps ----------
   // Claude writes a mind map as a nested Markdown list (kept with the study guides, kind "mind_map"); it is drawn
@@ -2677,23 +2740,7 @@
       return;
     }
     const grid = make("ul", "pr-lib-grid");
-    for (const d of maps) {
-      grid.appendChild(libCard({
-        icon: "i-mindmap",
-        title: d.title,
-        status: d.status,
-        busy: "Claude is mapping your notes…",
-        error: d.error || "This could not be made.",
-        meta: when(d.createdAt),
-        open: { label: "Open", run: () => openMap(d.id) },
-        tools: [
-          { icon: "i-trash", label: "Delete this mind map", danger: true, run: async () => {
-            if (!(await ask({ title: "Delete this mind map?", body: `“${d.title}” will be deleted. Copies you saved in the vault are kept.`, confirm: "Delete", danger: true }))) return;
-            try { await api("DELETE", `practice/reports/${d.id}`); loadMaps(); toast("Mind map deleted."); } catch (e) { toast(e.message, "error"); }
-          } },
-        ],
-      }));
-    }
+    for (const d of maps) grid.appendChild(reportCard(d, loadMaps, ""));
     box.appendChild(grid);
     if (maps.some((d) => d.status === "generating")) mapsTimer = window.setTimeout(loadMaps, 3000);
   }
@@ -3409,10 +3456,83 @@
   $("[data-retrieval-topic]").addEventListener("change", (e) => { rv.topic = e.target.value; rv.task = null; rv.limit = RES_PAGE; loadRetrieval(); });
   $("[data-retrieval-q]").addEventListener("input", drawResources);
 
-  // ---------- work the coach sets ----------
+  // ---------- work the coach sets: quizzes, past paper questions, retrieval quizzes, flashcards, guides, mind maps ----------
+  const TASK_ICON = { retrieval: "i-doc-search", quiz: "i-quiz", past_papers: "i-archive", flashcards: "i-cards", study_guide: "i-doc", mind_map: "i-mindmap" };
+  const TASK_KIND = { retrieval: "Retrieval quiz", quiz: "Quiz", past_papers: "Past paper questions", flashcards: "Flashcards", study_guide: "Study guide", mind_map: "Mind map" };
+  const taskTitle = (t) => t.title || `Retrieval quiz on ${t.topic}`;
+  /** Not started yet ("starting" is a press of Start on its way). */
+  const taskWaiting = (t) => t.status === "set" || t.status === "starting";
+
+  /** Show the work the coach set wherever it is listed. */
+  function refreshTasks(tasks) {
+    rv.tasks = tasks;
+    drawTasks($("[data-retrieval-tasks]"), tasks, "retrieval");
+    drawTasks($("[data-coach-tasks]"), tasks, "coach");
+    if (!$("[data-panel=tests]").hidden) loadTests();
+    if (!$("[data-panel=library]").hidden) loadLibrary();
+  }
+  async function reloadTasks() {
+    try { refreshTasks((await api("GET", "practice/tasks")).tasks); } catch { /* the lists stay as they were */ }
+  }
+  /** A deck: studied once its cards are written; until then, My Resources shows it being written. */
+  async function openDeck(id) {
+    let d;
+    try { d = await api("GET", `practice/decks/${id}`); } catch (e) { toast(e.message, "error"); return; }
+    if (d.status === "ready") { study(id); return; }
+    show("library");
+    if (d.status === "failed") toast(d.error || "These cards could not be made.", "error");
+    else toast("Claude is writing your cards. They appear here when they are ready.", "info");
+  }
+  /** Open what was made for a piece of work: its quiz, deck, study guide or mind map. */
+  function openMade(kind, id) {
+    if (kind === "flashcards") return openDeck(id);
+    if (kind === "study_guide") return openReport(id);
+    if (kind === "mind_map") return openMap(id);
+    return openSession(id);
+  }
+  /** Start a piece of work: the server makes it with the coach's settings (once, however often Start is pressed). */
+  async function startTask(t, btn) {
+    if (btn) btn.disabled = true;
+    try {
+      const r = await api("POST", `practice/coach/tasks/${t.id}/start`, {});
+      if (r.choose) { retrievalOn(r.topic, t.id); return; }
+      openMade(r.kind, r.id);
+      reloadTasks();
+    } catch (e) { toast(e.message, "error"); } finally { if (btn) btn.disabled = false; }
+  }
+  async function taskDone(t) {
+    try { refreshTasks((await api("POST", `practice/coach/tasks/${t.id}/done`, {})).tasks); toast("Marked as done."); } catch (e) { toast(e.message, "error"); }
+  }
+  async function dismissTask(t) {
+    try { refreshTasks((await api("DELETE", `practice/coach/tasks/${t.id}`)).tasks); } catch (e) { toast(e.message, "error"); }
+  }
+  /** The ways to act on a piece of work: Start or Continue, Mark done once started, Dismiss. */
+  function taskActions(t) {
+    const act = make("span", "pr-actions");
+    const button = (label, cls, run, title = "") => {
+      const b = make("button", cls, label);
+      b.type = "button";
+      if (title) b.title = title;
+      b.addEventListener("click", () => run(b));
+      act.appendChild(b);
+      return b;
+    };
+    if (!taskWaiting(t) && t.sessionId) {
+      button("Continue", "small pr-row-cta", () => openMade(t.kind, t.sessionId));
+      button("Mark done", "small linklike", () => taskDone(t));
+    } else {
+      const choose = t.kind === "retrieval" && !(t.params && t.params.note);
+      button(t.status === "starting" ? "Starting…" : "Start", "small pr-row-cta", (b) => startTask(t, b), choose ? "Choose one of your documents on this topic" : "");
+    }
+    button("Dismiss", "small linklike", () => dismissTask(t));
+    return act;
+  }
+
+  /** The coach's work in a box: every kind on the coach's page, retrieval quizzes on the Retrieval page. */
   function drawTasks(box, tasks, where) {
-    const open = tasks.filter((t) => t.status !== "done");
-    const done = tasks.filter((t) => t.status === "done");
+    const shown = where === "retrieval" ? tasks.filter((t) => t.kind === "retrieval") : tasks;
+    const open = shown.filter((t) => t.status !== "done");
+    const done = shown.filter((t) => t.status === "done");
     box.hidden = !open.length && !(where === "coach" && done.length);
     box.replaceChildren();
     if (box.hidden) return;
@@ -3425,37 +3545,165 @@
     for (const t of open) {
       const li = make("li", "pr-task");
       const main = make("div", "pr-task-main");
-      main.append(make("span", "", `Retrieval quiz on ${t.topic}`));
+      main.append(make("span", "", taskTitle(t)));
       if (t.reason) main.append(make("span", "small muted", t.reason));
-      li.appendChild(main);
-      const act = make("span", "pr-actions");
-      if (t.status === "started" && t.sessionId) {
-        const b = make("button", "small pr-row-cta", "Continue");
-        b.type = "button";
-        b.addEventListener("click", () => openSession(t.sessionId));
-        act.appendChild(b);
-      } else {
-        const b = make("button", "small pr-row-cta", "Start");
-        b.type = "button";
-        b.title = "Choose one of your documents on this topic";
-        b.addEventListener("click", () => retrievalOn(t.topic, t.id));
-        act.appendChild(b);
-      }
-      const x = make("button", "small linklike", "Dismiss");
-      x.type = "button";
-      x.addEventListener("click", async () => {
-        try {
-          const r = await api("DELETE", `practice/coach/tasks/${t.id}`);
-          rv.tasks = r.tasks;
-          drawTasks($("[data-retrieval-tasks]"), r.tasks, "retrieval");
-          drawTasks($("[data-coach-tasks]"), r.tasks, "coach");
-        } catch (e) { toast(e.message, "error"); }
-      });
-      act.appendChild(x);
-      li.appendChild(act);
+      li.append(main, taskActions(t));
       ul.appendChild(li);
     }
     box.appendChild(ul);
+  }
+
+  // ---------- My Tests: every quiz, set of past paper questions and retrieval quiz, to do and done ----------
+  const mine = { tests: "all", library: "all", testsTimer: 0, libTimer: 0 };
+  $$("[data-mine-filter]").forEach((group) => {
+    group.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-filter]");
+      if (!b) return;
+      mine[group.dataset.mineFilter] = b.dataset.filter;
+      group.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      if (group.dataset.mineFilter === "tests") loadTests(); else loadLibrary();
+    });
+  });
+  const TEST_GROUP = { quiz: "quizzes", past_papers: "papers", retrieval: "retrieval" };
+  const TEST_ICON = { quizzes: "i-quiz", papers: "i-archive", retrieval: "i-doc-search" };
+  function sessionGroup(s) {
+    if (s.kind === "retrieval" || s.kind === "recall") return "retrieval";
+    return s.kind === "hub" ? "papers" : "quizzes";
+  }
+  function sessionLabel(s) {
+    const set = s.settings || {};
+    if (s.kind === "retrieval") return "Retrieval quiz";
+    if (s.kind === "recall") return "Mini quiz without the document";
+    if (s.kind === "hub") return "Past paper questions";
+    if (set.followUp) return "Follow-up quiz";
+    return set.source === "mix" ? "Quiz with past paper questions" : "Quiz";
+  }
+  /** One line of My Tests: what it is, its title and state, its score, and the way in. */
+  function mineRow({ icon, kicker, title, detail = "", score = null, actions }) {
+    const li = make("li", "pr-mine-row");
+    const badge = make("span", "pr-lib-icon");
+    badge.appendChild(svgIcon(icon));
+    const main = make("div", "pr-mine-main");
+    main.append(make("span", "pr-lib-kicker", kicker), make("strong", "pr-mine-title", title));
+    if (detail) main.appendChild(make("span", "small muted", detail));
+    li.append(badge, main);
+    if (score) li.appendChild(score);
+    li.appendChild(actions);
+    return li;
+  }
+  function mineSection(title, rows, empty) {
+    const sec = make("section", "pr-mine-sec");
+    const h = make("h3", "pr-mine-h", title);
+    h.appendChild(make("span", "pr-mine-n", String(rows.length)));
+    sec.appendChild(h);
+    if (!rows.length) { sec.appendChild(make("p", "small muted", empty)); return sec; }
+    const ul = make("ul", "pr-mine-list");
+    rows.forEach((r) => ul.appendChild(r));
+    sec.appendChild(ul);
+    return sec;
+  }
+  function testTaskRow(t) {
+    return mineRow({ icon: TASK_ICON[t.kind] || "i-target", kicker: `${TASK_KIND[t.kind] || "Work"} · set by your coach`, title: taskTitle(t), detail: t.reason, actions: taskActions(t) });
+  }
+  function sessionRow(s, task) {
+    const STATUS = { generating: "Claude is writing the questions…", ready: `${plural(s.questions, "question")} to answer`, marking: "Being marked…", failed: s.error || "These questions could not be made." };
+    let score = null;
+    if (s.status === "marked") {
+      const p = pct(s.score, s.total);
+      score = make("span", `pr-mine-score ${p >= 70 ? "is-good" : p >= 50 ? "is-mid" : "is-low"}`, `${s.score} / ${s.total} · ${p}%`);
+    }
+    const act = make("span", "pr-actions");
+    if (s.status !== "failed") {
+      const b = make("button", `small${s.status === "ready" ? " pr-row-cta" : ""}`, s.status === "ready" ? "Answer" : "Open");
+      b.type = "button";
+      b.addEventListener("click", () => openSession(s.id));
+      act.appendChild(b);
+    }
+    if (task && task.status !== "done") {
+      const d = make("button", "small linklike", "Mark done");
+      d.type = "button";
+      d.addEventListener("click", () => taskDone(task));
+      act.appendChild(d);
+    }
+    return mineRow({
+      icon: TEST_ICON[sessionGroup(s)],
+      kicker: `${sessionLabel(s)}${task ? " · set by your coach" : ""} · ${when(s.createdAt)}`,
+      title: shortTitle(s.title),
+      detail: s.status === "marked" ? "" : STATUS[s.status] || s.status,
+      score,
+      actions: act,
+    });
+  }
+  async function loadTests() {
+    window.clearTimeout(mine.testsTimer);
+    const box = $("[data-tests]");
+    if (!box.children.length) skeleton(box, 4);
+    let sessions, tasks;
+    try { [sessions, tasks] = await Promise.all([api("GET", "practice/sessions"), api("GET", "practice/tasks")]); } catch (e) { box.replaceChildren(make("p", "pr-bad small", e.message)); doneLoading(box); return; }
+    doneLoading(box);
+    rv.tasks = tasks.tasks;
+    $("[data-history-clear]").hidden = !sessions.sessions.length;
+    const want = (g) => mine.tests === "all" || mine.tests === g;
+    const taskOf = new Map(tasks.tasks.filter((t) => t.sessionId).map((t) => [t.sessionId, t]));
+    const waiting = tasks.tasks.filter((t) => t.group === "test" && taskWaiting(t) && want(TEST_GROUP[t.kind]));
+    const list = sessions.sessions.filter((s) => want(sessionGroup(s)));
+    const toDo = (s) => s.status === "generating" || s.status === "ready";
+    box.replaceChildren(
+      mineSection("To do", [...waiting.map(testTaskRow), ...list.filter(toDo).map((s) => sessionRow(s, taskOf.get(s.id)))], "Nothing waiting. Make a quiz, or ask your coach to set you some work."),
+      mineSection("Done", list.filter((s) => !toDo(s)).map((s) => sessionRow(s, taskOf.get(s.id))), "Nothing handed in yet."),
+    );
+    if (list.some((s) => s.status === "generating" || s.status === "marking")) {
+      mine.testsTimer = window.setTimeout(() => { if (!$("[data-panel=tests]").hidden) loadTests(); }, 3000);
+    }
+  }
+
+  // ---------- My Resources: every flashcard deck, study guide and mind map, with the revision the coach set ----------
+  const LIB_GROUP = { flashcards: "cards", study_guide: "guides", mind_map: "maps" };
+  async function loadLibrary() {
+    window.clearTimeout(mine.libTimer);
+    const box = $("[data-library]");
+    if (!box.children.length) skeleton(box, 3, { tall: true, grid: true });
+    let decks, reports, tasks;
+    try { [decks, reports, tasks] = await Promise.all([api("GET", "practice/decks"), api("GET", "practice/reports"), api("GET", "practice/tasks")]); } catch (e) { box.replaceChildren(make("p", "pr-bad small", e.message)); doneLoading(box); return; }
+    doneLoading(box);
+    rv.tasks = tasks.tasks;
+    const want = (g) => mine.library === "all" || mine.library === g;
+    const taskOf = new Map(tasks.tasks.filter((t) => t.sessionId).map((t) => [t.sessionId, t]));
+    const setBy = (id, what) => (taskOf.has(id) ? `${what} · set by your coach` : what);
+    const items = [
+      ...decks.decks.map((d) => ({ group: "cards", at: d.createdAt, el: () => deckCard(d, loadLibrary, setBy(d.id, "Flashcards")) })),
+      ...reports.reports.map((d) => {
+        const map = d.kind === "mind_map";
+        return { group: map ? "maps" : "guides", at: d.createdAt, el: () => reportCard(d, loadLibrary, setBy(d.id, map ? "Mind map" : d.kindLabel)) };
+      }),
+    ].filter((i) => want(i.group)).sort((a, b) => b.at - a.at);
+    const waiting = tasks.tasks.filter((t) => t.group === "revise" && taskWaiting(t) && want(LIB_GROUP[t.kind]));
+    box.replaceChildren();
+    if (waiting.length) {
+      const sec = make("section", "pr-mine-sec");
+      const h = make("h3", "pr-mine-h", "From your coach");
+      h.appendChild(make("span", "pr-mine-n", String(waiting.length)));
+      const ul = make("ul", "pr-mine-list");
+      for (const t of waiting) {
+        ul.appendChild(mineRow({ icon: TASK_ICON[t.kind] || "i-target", kicker: `${TASK_KIND[t.kind] || "Revision"} · set by your coach`, title: taskTitle(t), detail: t.reason, actions: taskActions(t) }));
+      }
+      sec.append(h, ul);
+      box.appendChild(sec);
+    }
+    const sec = make("section", "pr-mine-sec");
+    const h = make("h3", "pr-mine-h", "Your resources");
+    h.appendChild(make("span", "pr-mine-n", String(items.length)));
+    sec.appendChild(h);
+    if (!items.length) {
+      sec.appendChild(make("p", "small muted", mine.library === "all" ? "Nothing yet. Make flashcards, a study guide or a mind map from their pages, or ask your coach to set you some revision." : "None of these yet."));
+    } else {
+      const grid = make("ul", "pr-lib-grid");
+      items.forEach((i) => grid.appendChild(i.el()));
+      sec.appendChild(grid);
+    }
+    box.appendChild(sec);
+    const busy = decks.decks.some((d) => d.status === "generating") || reports.reports.some((d) => d.status === "generating");
+    if (busy) mine.libTimer = window.setTimeout(() => { if (!$("[data-panel=library]").hidden) loadLibrary(); }, 3000);
   }
 
   // ---------- the coach's RAG grade for each topic ----------
@@ -3690,8 +3938,8 @@
       it = { icon: "i-quiz", kicker: "Finish what you started", title: shortTitle(ready.title), text: `${plural(ready.questions, "question")} waiting for your answers.`, label: "Carry on", run: () => openSession(ready.id) };
     } else if (tasks.length) {
       const t = tasks[0];
-      const going = t.status === "started" && t.sessionId;
-      it = { icon: "i-target", kicker: "Set by your coach", title: `Retrieval quiz on ${t.topic}`, text: t.reason || "Find the answers in your documents, then see what you remember without them.", label: going ? "Continue" : "Start", run: () => (going ? openSession(t.sessionId) : retrievalOn(t.topic, t.id)) };
+      const going = !taskWaiting(t) && t.sessionId;
+      it = { icon: TASK_ICON[t.kind] || "i-target", kicker: "Set by your coach", title: taskTitle(t), text: t.reason || "Work your coach set you.", label: going ? "Continue" : "Start", run: () => (going ? openMade(t.kind, t.sessionId) : startTask(t)) };
     } else if (red.length) {
       const t = red[0];
       it = { icon: "i-target", kicker: "Where you are losing marks", title: t.topic, text: t.reason || "Your coach graded this topic red.", label: "Quiz me on it", run: () => quizOn([t.topic]) };
@@ -3791,7 +4039,8 @@
   // ---------- links into a tab with filters set (from the admin page's past papers) ----------
   // #hub?years=2024, #hub?spec=1.2 Networks&source=, #hub?paper=12, #questions?paper=3 (a paper guide's id).
   function openFromHash() {
-    const [tab, query] = location.hash.slice(1).split("?");
+    const [named, query] = location.hash.slice(1).split("?");
+    const tab = OLD_TABS[named] || named;
     if (tab.startsWith("quiz/")) {
       const id = tab.slice(5);
       if (id && id !== quiz.id) openSession(id, { fromAddress: true });
@@ -3803,6 +4052,7 @@
       clearFilters();
       const tick = (name, value) => $$(`[data-choices=${name}] .pr-chip input`).forEach((c) => { c.checked = c.value === value; c.dispatchEvent(new Event("change")); });
       if (p.has("years")) tick("hub-years", p.get("years"));
+      if (p.has("papers")) tick("hub-papers", p.get("papers"));
       if (p.has("spec")) tick("hub-spec", p.get("spec"));
       if (p.has("paper")) { const sel = $("[data-paper-filter]"); if ([...sel.options].some((o) => o.value === p.get("paper"))) sel.value = p.get("paper"); }
       if (p.has("source")) hubForm.querySelector("[name=source]").value = p.get("source");

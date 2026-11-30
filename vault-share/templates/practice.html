@@ -17,25 +17,25 @@
       <button type="button" role="tab" data-tab="questions" aria-selected="false" aria-describedby="pr-group-test"><svg class="ic" aria-hidden="true"><use href="#i-quiz"/></svg><span>Quiz creator</span></button>
       <button type="button" role="tab" data-tab="hub" aria-selected="false" aria-describedby="pr-group-test"><svg class="ic" aria-hidden="true"><use href="#i-archive"/></svg><span>Past paper questions</span></button>
       <button type="button" role="tab" data-tab="retrieval" aria-selected="false" aria-describedby="pr-group-test"><svg class="ic" aria-hidden="true"><use href="#i-doc-search"/></svg><span>Retrieval</span></button>
+      <button type="button" role="tab" data-tab="tests" aria-selected="false" aria-describedby="pr-group-test"><svg class="ic" aria-hidden="true"><use href="#i-check-circle"/></svg><span>My Tests</span></button>
     </div>
     <div class="pr-nav-group" role="presentation">
       <span class="pr-nav-label" id="pr-group-revise" aria-hidden="true">Revise</span>
       <button type="button" role="tab" data-tab="cards" aria-selected="false" aria-describedby="pr-group-revise"><svg class="ic" aria-hidden="true"><use href="#i-cards"/></svg><span>Flashcards</span></button>
       <button type="button" role="tab" data-tab="guides" aria-selected="false" aria-describedby="pr-group-revise"><svg class="ic" aria-hidden="true"><use href="#i-doc"/></svg><span>Study guides</span></button>
       <button type="button" role="tab" data-tab="mindmaps" aria-selected="false" aria-describedby="pr-group-revise"><svg class="ic" aria-hidden="true"><use href="#i-mindmap"/></svg><span>Mind maps</span></button>
+      <button type="button" role="tab" data-tab="library" aria-selected="false" aria-describedby="pr-group-revise"><svg class="ic" aria-hidden="true"><use href="#i-book"/></svg><span>My Resources</span></button>
     </div>
     <div class="pr-nav-group" role="presentation">
       <span class="pr-nav-label" id="pr-group-improve" aria-hidden="true">Improve</span>
-      <button type="button" role="tab" data-tab="ask" aria-selected="false" aria-describedby="pr-group-improve"><svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg><span>Ask Claude</span></button>
       <button type="button" role="tab" data-tab="coach" aria-selected="false" aria-describedby="pr-group-improve"><svg class="ic" aria-hidden="true"><use href="#i-target"/></svg><span>Exam coach</span></button>
-      <button type="button" role="tab" data-tab="history" aria-selected="false" aria-describedby="pr-group-improve"><svg class="ic" aria-hidden="true"><use href="#i-chart"/></svg><span>My marks</span></button>
     </div>
     </div>
     {% if is_admin %}<a class="pr-nav-admin" href="/admin/vaults/{{ vault_id }}/papers"><svg class="ic" aria-hidden="true"><use href="#i-settings"/></svg><span>Manage past papers</span></a>{% endif %}
   </nav>
   <div class="pr-main">
   {% if !configured %}
-  <p class="alert error">Questions, flashcards, mind maps, Ask Claude and the coach need Claude, and no Anthropic API key is set. {% if is_admin %}Add one under <a href="/admin#microsidian">Admin → Claude settings</a>.{% else %}Ask an admin to add one.{% endif %}</p>
+  <p class="alert error">Questions, flashcards, mind maps and the exam coach need Claude, and no Anthropic API key is set. {% if is_admin %}Add one under <a href="/admin#microsidian">Admin → Claude settings</a>.{% else %}Ask an admin to add one.{% endif %}</p>
   {% endif %}
 
   <section class="pr-panel pr-today" data-panel="today" role="tabpanel" aria-labelledby="pr-today-h">
@@ -47,7 +47,7 @@
     <div class="pr-tiles" data-today-tiles></div>
     <div class="pr-today-grid">
       <section class="pr-block" aria-labelledby="pr-recent-h">
-        <div class="pr-block-head"><h2 id="pr-recent-h">Recent work</h2><button type="button" class="linklike small" data-goto="history">All my marks</button></div>
+        <div class="pr-block-head"><h2 id="pr-recent-h">Recent work</h2><button type="button" class="linklike small" data-goto="tests">All my tests</button></div>
         <div data-today-recent></div>
       </section>
       <section class="pr-block" aria-labelledby="pr-focus-h">
@@ -61,7 +61,7 @@
         <button type="button" class="pr-quick-item" data-goto="questions"><svg class="ic" aria-hidden="true"><use href="#i-quiz"/></svg><strong>Quiz me</strong><span class="small muted">Questions from your notes, marked by Claude</span></button>
         <button type="button" class="pr-quick-item" data-goto="hub"><svg class="ic" aria-hidden="true"><use href="#i-archive"/></svg><strong>Past paper questions</strong><span class="small muted">Real exam questions to filter and practise</span></button>
         <button type="button" class="pr-quick-item" data-goto="cards" data-goto-new><svg class="ic" aria-hidden="true"><use href="#i-cards"/></svg><strong>Make flashcards</strong><span class="small muted">A deck on the topics you choose</span></button>
-        <button type="button" class="pr-quick-item" data-goto="ask"><svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg><strong>Ask Claude</strong><span class="small muted">Explanations from your notes</span></button>
+        <button type="button" class="pr-quick-item" data-goto="coach"><svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg><strong>Exam coach</strong><span class="small muted">Explanations from your notes, and what to revise</span></button>
       </div>
     </section>
   </section>
@@ -130,6 +130,7 @@
         </select>
       </label>
       <label class="pr-filter-select">Paper <select name="paper" data-paper-filter><option value="">Any paper</option></select></label>
+      <details class="pr-facet" open data-facet-papers><summary>Paper number</summary><fieldset class="pr-choices" data-choices="hub-papers"><legend class="sr-only">Paper numbers</legend></fieldset></details>
       <details class="pr-facet" open><summary>Exam year</summary><fieldset class="pr-choices" data-choices="hub-years"><legend class="sr-only">Exam years</legend></fieldset></details>
       <details class="pr-facet" open><summary>Question type</summary><fieldset class="pr-choices" data-choices="hub-styles"><legend class="sr-only">Question types with their marks, as the exams set them</legend></fieldset></details>
       <details class="pr-facet" open data-facet-spec><summary>Specification area</summary><fieldset class="pr-choices" data-choices="hub-spec"><legend class="sr-only">Specification areas</legend></fieldset></details>
@@ -299,54 +300,40 @@
     <div class="pr-more-row"><button type="button" data-retrieval-more hidden>Show more</button></div>
   </section>
 
-  <section class="card pr-panel pr-ask" data-panel="ask" role="tabpanel" hidden>
-    <div class="pr-panel-head">
-      <h2>Ask Claude</h2>
-      <p class="small muted">Explanations, help with a question you got wrong, or a mark scheme made clear. Claude answers from your notes and shows the ones it used.</p>
-    </div>
-    <details class="pr-more pr-ask-scope">
-      <summary>Which notes Claude reads <span class="muted small" data-ask-scope></span></summary>
-      <fieldset class="pr-choices" data-choices="ask-topics"><legend class="sr-only">Topics</legend></fieldset>
-      <p class="muted small">Choose none to let Claude read notes from across the whole vault.</p>
-    </details>
-    <div class="pr-convbar" data-conv>
-      <button type="button" class="pr-conv-open" data-conv-open aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-history"/></svg><span class="pr-conv-current" data-conv-current>New conversation</span><span class="pr-conv-count" data-conv-count></span></button>
-      <span class="pr-convbar-tools">
-        <button type="button" class="icon-btn is-danger" data-conv-delete hidden aria-label="Delete this conversation" title="Delete this conversation"><svg class="ic"><use href="#i-trash"/></svg></button>
-        <button type="button" class="pr-conv-new" data-conv-new><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>New</button>
+  <section class="pr-panel pr-library pr-mine" data-panel="tests" role="tabpanel" hidden aria-labelledby="pr-tests-h">
+    <div class="pr-lib-head">
+      <div><h2 id="pr-tests-h">My Tests</h2><p class="small muted">Every quiz, set of past paper questions and retrieval quiz: what you have still to do, including work your coach set, and how the ones you have done went. Open one to see your answers, the feedback and the mark scheme, or to try the questions again.</p></div>
+      <span class="pr-actions">
+        <button type="button" class="danger small" data-history-clear hidden>Clear my answer history…</button>
+        <button type="button" class="primary" data-goto="questions"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>New quiz</button>
       </span>
     </div>
-    <dialog class="pr-sheet pr-conv-sheet" data-conv-sheet aria-label="Conversations">
-      <div class="pr-sheet-head"><h2>Conversations</h2><button type="button" class="icon-btn" data-conv-sheet-close aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
-      <ul class="pr-conv-list" data-conv-list></ul>
-    </dialog>
-    <div class="pr-chat-wrap">
-      <div class="pr-chat" data-chat aria-live="polite"></div>
-      <div class="pr-composer-dock">
-        <div class="pr-suggest" data-chat-suggest aria-label="Suggested questions"></div>
-        <form class="pr-chat-form pr-composer" data-chat-form>
-          <label class="sr-only" for="pr-msg-8000">Your message</label>
-          <textarea id="pr-msg-8000" name="message" rows="1" maxlength="8000" placeholder="Ask anything about your notes…"></textarea>
-          <button type="submit" class="primary pr-send" aria-label="Send" title="Send (Enter)"><svg class="ic" aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
-        </form>
-        <p class="pr-composer-hint">Enter to send &middot; Shift+Enter for a new line &middot; Only you can see this conversation</p>
-      </div>
+    <div class="pr-seg pr-mine-filter" role="group" aria-label="Show" data-mine-filter="tests">
+      <button type="button" data-filter="all" aria-pressed="true">All</button>
+      <button type="button" data-filter="quizzes" aria-pressed="false">Quizzes</button>
+      <button type="button" data-filter="papers" aria-pressed="false">Past papers</button>
+      <button type="button" data-filter="retrieval" aria-pressed="false">Retrieval</button>
     </div>
+    <div data-tests></div>
   </section>
 
-  <section class="card pr-panel" data-panel="history" role="tabpanel" hidden>
-    <div class="pr-head-row">
-      <h2>Your answers and marks</h2>
-      <button type="button" class="danger small" data-history-clear>Clear my answer history…</button>
+  <section class="pr-panel pr-library pr-mine" data-panel="library" role="tabpanel" hidden aria-labelledby="pr-library-h">
+    <div class="pr-lib-head">
+      <div><h2 id="pr-library-h">My Resources</h2><p class="small muted">All your flashcard decks, study guides and mind maps in one place, with the revision your coach has set.</p></div>
     </div>
-    <p class="small muted">Every set of questions you have answered, with your marks. Open one to see your answers, the feedback and the mark scheme, or to try the questions again.</p>
-    <div data-history></div>
+    <div class="pr-seg pr-mine-filter" role="group" aria-label="Show" data-mine-filter="library">
+      <button type="button" data-filter="all" aria-pressed="true">All</button>
+      <button type="button" data-filter="cards" aria-pressed="false">Flashcards</button>
+      <button type="button" data-filter="guides" aria-pressed="false">Study guides</button>
+      <button type="button" data-filter="maps" aria-pressed="false">Mind maps</button>
+    </div>
+    <div data-library></div>
   </section>
 
   <section class="card pr-panel pr-coach" data-panel="coach" role="tabpanel" hidden>
     <div class="pr-panel-head">
       <h2>Exam coach</h2>
-      <p class="small muted">Claude looks at everything you have answered and your flashcards, tells you where you are losing marks, and what would help.</p>
+      <p class="small muted">Ask about anything in the course, or how you are doing. The coach searches your notes, your marks, past paper questions and the exam board's documents for what it needs, and links the notes it used.</p>
     </div>
     <div class="pr-coach-summary" data-coach-summary></div>
     <div class="pr-tasks" data-coach-tasks hidden></div>
@@ -382,8 +369,8 @@
       <div class="pr-composer-dock">
         <div class="pr-suggest" data-chat-suggest aria-label="Suggested questions"></div>
         <form class="pr-chat-form pr-composer" data-chat-form>
-          <label class="sr-only" for="pr-msg-4000">Your message</label>
-          <textarea id="pr-msg-4000" name="message" rows="1" maxlength="4000" placeholder="Ask the coach anything, or try: Where am I losing the most marks?"></textarea>
+          <label class="sr-only" for="pr-msg-coach">Your message</label>
+          <textarea id="pr-msg-coach" name="message" rows="1" maxlength="8000" placeholder="Ask about your notes, a question, or how you are doing…"></textarea>
           <button type="submit" class="primary pr-send" aria-label="Send" title="Send (Enter)"><svg class="ic" aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
         </form>
         <p class="pr-composer-hint">Enter to send &middot; Shift+Enter for a new line &middot; Only you can see this conversation</p>
@@ -468,7 +455,7 @@
       <span class="small muted" data-card-counts></span>
       <span class="pr-actions">
         <button type="button" class="small" data-card-timer aria-pressed="false" title="Time how long you take"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg><span data-card-clock>Timer</span></button>
-        <button type="button" class="small" data-card-explain>Ask Claude to explain this card</button>
+        <button type="button" class="small" data-card-explain>Ask the coach to explain this card</button>
         <button type="button" class="small" data-card-edit>Edit</button>
         <button type="button" class="small" data-card-add>Add a card</button>
         <button type="button" class="small danger" data-card-delete>Delete card</button>

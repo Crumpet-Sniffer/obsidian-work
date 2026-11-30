@@ -475,6 +475,33 @@ impl Db {
                  PRAGMA user_version = 13; COMMIT;",
             )?;
         }
+        if version < 14 {
+            // Ask Claude and the exam coach are one chatbot now: conversations with Ask Claude carry on as the coach's.
+            conn.execute_batch(
+                "BEGIN;
+                 UPDATE coach_messages SET channel = 'coach' WHERE channel = 'chat';
+                 UPDATE chat_threads SET channel = 'coach' WHERE channel = 'chat';
+                 PRAGMA user_version = 14; COMMIT;",
+            )?;
+        }
+        if version < 15 {
+            // The coach sets every kind of work now (quizzes, past paper questions, flashcards, study guides, mind maps,
+            // retrieval quizzes), each with a title and the settings it is made with when the student starts it.
+            conn.execute_batch(
+                "BEGIN;
+                 ALTER TABLE coach_tasks ADD COLUMN title TEXT NOT NULL DEFAULT '';
+                 ALTER TABLE coach_tasks ADD COLUMN params TEXT NOT NULL DEFAULT '{}';
+                 PRAGMA user_version = 15; COMMIT;",
+            )?;
+        }
+        if version < 16 {
+            // What the coach looked up and set for each reply, shown under it and recalled in later replies.
+            conn.execute_batch(
+                "BEGIN;
+                 ALTER TABLE coach_messages ADD COLUMN steps TEXT NOT NULL DEFAULT '';
+                 PRAGMA user_version = 16; COMMIT;",
+            )?;
+        }
         Ok(Db { conn: Arc::new(Mutex::new(conn)) })
     }
 

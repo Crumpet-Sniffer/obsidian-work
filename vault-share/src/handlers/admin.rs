@@ -147,7 +147,7 @@ pub async fn dashboard(
             PromptView {
                 field: "prompt_coach".into(),
                 label: "Exam coach".into(),
-                help: "The coach students chat with on the Practice page; it is given a summary of their results.".into(),
+                help: "The exam coach students chat with on the Practice page: its manner and what it focuses on. It looks up the student's notes, results, past paper questions and exam documents with tools; how it uses them is built in.".into(),
                 custom: !s.prompt_coach.trim().is_empty(),
                 text: s.coach_prompt().to_string(),
             },

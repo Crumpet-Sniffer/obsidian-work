@@ -751,7 +751,7 @@ section[id] { scroll-margin-top: 110px; }
 .pr-refresh-status[hidden] { display: none; }
 .pr-refresh-status.pr-bad { border-left-color: var(--bad); background: var(--bad-soft); }
 
-/* ---------- Practice: mind maps, Ask Claude, history ---------- */
+/* ---------- Practice: mind maps, the exam coach, history ---------- */
 a.pr-field { text-decoration: none; display: inline-block; }
 .pr-head-row { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; justify-content: space-between; }
 .pr-head-row h2 { margin: 0; }
@@ -764,8 +764,6 @@ a.pr-field { text-decoration: none; display: inline-block; }
 .pr-map-toggle:hover circle, .pr-map-toggle:focus-visible circle { r: 10.5; }
 .pr-map-label:focus-visible rect, .pr-map-toggle:focus-visible circle { stroke: var(--accent); stroke-width: 3; }
 .pr-mapview .pr-report-tools .pr-seg button { padding: .35rem .7rem; }
-.pr-ask-scope { margin: .25rem 0 .75rem; }
-.pr-ask-scope > summary { cursor: pointer; }
 [data-papers] > .card + .card { margin-top: 1rem; }
 [data-papers] .pr-wipe + .pr-wipe { margin-top: .5rem; }
 @media print {
@@ -888,6 +886,25 @@ input.pr-calc-num { width: 7rem; padding: .3rem .5rem; font: inherit; }
 .pr-tasks[hidden] { display: none; }
 .pr-tasks-head { display: flex; align-items: baseline; gap: .75rem; margin-bottom: .4rem; }
 .pr-task-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
+
+/* My Tests and My Resources: filters, then sections of rows (to do, done, from the coach). */
+.pr-mine-filter { margin: var(--sp-4) 0 var(--sp-2); }
+.pr-mine-sec { margin-top: var(--sp-5); }
+.pr-mine-h { display: flex; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-3); font-size: var(--fs-md); }
+.pr-mine-n { min-width: 1.6em; padding: 0 .45em; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); font-size: .8rem; font-weight: 600; text-align: center; }
+.pr-mine-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+.pr-mine-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg); }
+.pr-mine-main { display: grid; gap: 2px; min-width: 0; }
+.pr-mine-main > .pr-lib-kicker { justify-self: start; }
+.pr-mine-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-mine-score { padding: .15rem .55rem; border-radius: 999px; font-size: .85rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pr-mine-score.is-good { background: var(--ok-soft); color: var(--ok); }
+.pr-mine-score.is-mid { background: var(--warn-soft); color: var(--warn); }
+.pr-mine-score.is-low { background: var(--bad-soft); color: var(--bad-text); }
+@media (max-width: 640px) {
+  .pr-mine-row { grid-template-columns: auto minmax(0, 1fr); }
+  .pr-mine-row > .pr-mine-score, .pr-mine-row > .pr-actions { grid-column: 2; justify-self: start; }
+}
 .pr-task { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; }
 .pr-task-main { flex: 1 1 16rem; display: grid; min-width: 0; }
 .pr-task .pr-actions { margin: 0; }
@@ -1271,6 +1288,15 @@ button.pr-row-cta:hover { background: color-mix(in srgb, var(--accent) 24%, tran
 .pr-typing-dots span { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: pr-bounce 1.2s infinite ease-in-out; }
 .pr-typing-dots span:nth-child(2) { animation-delay: .15s; }
 .pr-typing-dots span:nth-child(3) { animation-delay: .3s; }
+/* What the coach looks up while it answers: each step, the one in progress with a turning mark. */
+.pr-lookups { list-style: none; margin: 0 0 var(--sp-2); padding: 0; display: grid; gap: 2px; color: var(--muted); }
+.pr-lookups[hidden] { display: none; }
+.pr-msg-steps { margin-top: var(--sp-2); color: var(--muted); }
+.pr-msg-steps > summary { cursor: pointer; }
+.pr-msg-steps .pr-lookups { margin: var(--sp-1) 0 0; }
+.pr-lookups li { display: flex; align-items: center; gap: var(--sp-2); }
+.pr-lookups li::before { content: "\2713"; flex: none; width: 1em; text-align: center; color: var(--ok); }
+.pr-lookups li.is-now::before { content: ""; width: .8em; height: .8em; border: 2px solid var(--line-strong); border-top-color: var(--accent); border-radius: 50%; animation: pr-spin .8s linear infinite; }
 .pr-sources { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin-top: var(--sp-3); }
 .pr-sources-label { font-size: var(--fs-xs); font-weight: var(--fw-semibold); letter-spacing: .04em; text-transform: uppercase; color: var(--faint); margin-right: var(--sp-1); }
 .pr-source-chip { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 16rem; padding: .15rem .6rem .15rem .45rem; border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--bg-alt); color: var(--ink); font-size: var(--fs-xs); text-decoration: none; transition: border-color var(--dur-fast), background var(--dur-fast); }
@@ -1450,7 +1476,7 @@ button.pr-row-cta:hover { background: color-mix(in srgb, var(--accent) 24%, tran
 }
 @media (prefers-reduced-motion: reduce) {
   .pr-card, .pr-card-inner, .pr-heat-cell, .pr-fold, .pr-quiz-track > span, .pr-ring-fill { transition: none; }
-  .pr-spinner, .pr-typing-dots span, .pr-steps-list li.is-now .pr-step-mark, .pr-msg.is-streaming .pr-stream-text::after { animation: none; }
+  .pr-spinner, .pr-typing-dots span, .pr-lookups li.is-now::before, .pr-steps-list li.is-now .pr-step-mark, .pr-msg.is-streaming .pr-stream-text::after { animation: none; }
 }
 @media print { .pr-quiz-bar, .pr-composer-dock, .pr-convbar { display: none !important; } }
 
@@ -1566,3 +1592,10 @@ button.pr-row-cta { color: var(--accent-text-hi); }
 .res-line.is-app { stroke: var(--spec); }
 .res-legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); margin: 0; }
 .res-legend .is-nas::before, .res-legend .is-app::before { content: ""; display: inline-block; width: .9rem; height: 3px; margin-right: var(--sp-2); vertical-align: middle; border-radius: 2px; background: currentColor; }
+
+/* Fill-in blanks Claude Haiku looked at again: what it decided. */
+.pr-reviews { list-style: none; margin: var(--sp-1) 0 0; padding: 0; display: grid; gap: var(--sp-1); }
+.pr-reviews li { padding: var(--sp-1) var(--sp-3); border-left: 3px solid var(--line-strong); border-radius: 0 var(--r-xs) var(--r-xs) 0; background: var(--bg); }
+.pr-reviews li.is-accepted { border-left-color: var(--ok); }
+.pr-reviews li.is-refused { border-left-color: var(--warn); }
+.pr-review-by { margin: var(--sp-1) 0 0; }
