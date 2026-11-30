@@ -49,6 +49,7 @@ pub fn asset_version() -> &'static str {
             include_str!("../static/editor.js"),
             include_str!("../static/ingest.js"),
             include_str!("../static/practice.js"),
+            include_str!("../static/homework.js"),
         ] {
             h.update(f.as_bytes());
         }
@@ -214,6 +215,21 @@ pub struct UserView {
     pub created: String,
     pub last_login: String,
     pub is_me: bool,
+    /// The names of the vaults a standard user can open.
+    pub vaults: String,
+}
+
+#[derive(Template)]
+#[template(path = "user_admin.html")]
+pub struct UserAdminPage {
+    pub page: PageCtx,
+    pub csrf: String,
+    pub id: i64,
+    pub username: String,
+    pub is_admin: bool,
+    pub is_me: bool,
+    pub vaults: Vec<Opt>,
+    pub saved: bool,
 }
 
 pub struct VaultAdminView {
@@ -306,6 +322,50 @@ pub struct SourcesPage {
 #[derive(Template)]
 #[template(path = "papers_admin.html")]
 pub struct PapersAdminPage {
+    pub page: PageCtx,
+    pub csrf: String,
+    pub vault_id: String,
+    pub vault_name: String,
+    pub configured: bool,
+}
+
+/// One piece of homework on a user's Homework tab.
+pub struct HomeworkItem {
+    pub id: String,
+    pub vault_id: String,
+    pub vault_name: String,
+    pub title: String,
+    pub kind: String,
+    pub instructions: String,
+    pub questions: usize,
+    pub due_at: i64,
+    pub due: String,
+    /// "not_started", "started", "marking", "done" or "failed".
+    pub state: String,
+    pub session_id: String,
+    pub submitted_at: i64,
+    pub submitted: String,
+    pub overdue: bool,
+    pub late: bool,
+    pub score: String,
+    pub note: String,
+}
+
+#[derive(Template)]
+#[template(path = "homework.html")]
+pub struct HomeworkPage {
+    pub page: PageCtx,
+    pub csrf: String,
+    pub todo: Vec<HomeworkItem>,
+    pub done: Vec<HomeworkItem>,
+    pub error: String,
+    /// (id, name) of the vaults the account can open.
+    pub vaults: Vec<(String, String)>,
+}
+
+#[derive(Template)]
+#[template(path = "homework_set.html")]
+pub struct HomeworkSetPage {
     pub page: PageCtx,
     pub csrf: String,
     pub vault_id: String,

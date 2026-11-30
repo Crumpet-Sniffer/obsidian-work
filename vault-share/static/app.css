@@ -1599,3 +1599,47 @@ button.pr-row-cta { color: var(--accent-text-hi); }
 .pr-reviews li.is-accepted { border-left-color: var(--ok); }
 .pr-reviews li.is-refused { border-left-color: var(--warn); }
 .pr-review-by { margin: var(--sp-1) 0 0; }
+
+/* ---------- tick lists (vaults for an account; homework choices) ---------- */
+.tick-list { display: flex; flex-wrap: wrap; gap: .45rem 1.1rem; margin: 0; padding: .6rem .85rem .75rem; border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+.tick-list legend { padding: 0 .3rem; font-weight: 550; font-size: .925rem; }
+.tick-list p { margin: 0; }
+.row-form .tick-list { flex: 1 0 100%; order: 1; }
+.row-form:has(.tick-list) > button[type="submit"] { order: 2; }
+.card .tick-list label.check { min-width: 0; overflow-wrap: anywhere; }
+
+/* ---------- homework ---------- */
+.hw-topics { max-height: 14rem; overflow: auto; }
+.hw-all { flex: 1 0 100%; display: flex; gap: 1rem; }
+.hw-h { margin: 1.5rem 0 .6rem; font-size: 1.15rem; }
+.hw-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .75rem; }
+.hw-list > .card, .hw-set > .card { margin: 0; }
+.hw-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.25rem; }
+.hw-item.is-overdue { border-color: var(--bad); }
+.hw-main { flex: 1 1 18rem; min-width: 0; }
+.hw-main h3, .hw-card h3 { margin: .1rem 0 .35rem; font-size: 1.05rem; overflow-wrap: anywhere; }
+.hw-kicker, .hw-due { margin: 0; }
+.hw-instructions { margin: .25rem 0 .5rem; white-space: pre-line; overflow-wrap: anywhere; }
+.hw-result { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
+.hw-score { font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.hw-kinds { border: 0; margin: 0; padding: 0; min-width: 0; }
+.hw-set { display: grid; gap: .75rem; }
+.hw-card { display: grid; gap: .5rem; }
+.hw-card .alert { margin: 0; }
+.hw-results summary { cursor: pointer; font-weight: 550; }
+.hw-note { display: block; white-space: normal; }
+.hw-change { display: inline-flex; flex-wrap: wrap; gap: .35rem; }
+.container input.hw-when { width: 100%; height: 2.6rem; padding: .4rem .7rem; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; color-scheme: dark; }
+.container .hw-change input.hw-when { width: auto; }
+.hw-pick { list-style: none; margin: 0; padding: 0; max-height: 24rem; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.hw-pick > li { padding: .55rem .75rem; border-bottom: 1px solid var(--line); }
+.hw-pick > li:last-child { border-bottom: 0; }
+label.check.hw-pick-item { align-items: flex-start; }
+.hw-pick-item input { flex: none; margin-top: .2rem; }
+.hw-pick-item > span { display: grid; gap: .15rem; min-width: 0; }
+.hw-pick-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.hw-preview { display: grid; gap: .75rem; padding-left: 1.4rem; margin: .25rem 0 0; }
+.hw-preview .prose p { margin: .2rem 0; }
+.hw-right { color: var(--ok); }
+.hw-card .btn-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.container .hw-card .btn-row button { flex: 0 0 auto; width: auto; }

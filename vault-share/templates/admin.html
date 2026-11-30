@@ -47,16 +47,21 @@
       <select name="role"><option value="member">User</option><option value="admin">Admin</option></select>
     </label>
     <button type="submit" class="primary">Create account</button>
+    {% if !vaults.is_empty() %}<fieldset class="tick-list">
+      <legend>Vaults a new user can open <span class="muted small">(admins open every vault)</span></legend>
+      {% for v in vaults %}<label class="check"><input type="checkbox" name="vault" value="{{ v.id }}"> {{ v.name }}</label>{% endfor %}
+    </fieldset>{% endif %}
   </form>
-  <p class="small muted">A one-time password is generated for each new account, and its owner must set their own on first sign-in. Users can open and edit every vault, create vaults, and add and remove sources. Admins can also create accounts, delete vaults and change these settings.</p>
+  <p class="small muted">A one-time password is generated for each new account, and its owner must set their own on first sign-in. Users can open and edit the vaults you choose for them (and any they create), and add and remove sources in them. Admins can open every vault, create accounts, set homework, delete vaults and change these settings.</p>
   <div class="table-wrap">
   <table class="table">
-    <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Created (UTC)</th><th>Last sign-in (UTC)</th><th></th></tr></thead>
+    <thead><tr><th>User</th><th>Role</th><th>Vaults</th><th>Status</th><th>Created (UTC)</th><th>Last sign-in (UTC)</th><th></th></tr></thead>
     <tbody>
     {% for u in users %}
     <tr>
       <td class="nowrap">{{ u.username }}{% if u.is_me %} <span class="muted">(you)</span>{% endif %}</td>
       <td>{% if u.is_admin %}admin{% else %}user{% endif %}</td>
+      <td class="small">{% if u.is_admin %}<span class="muted">All</span>{% else if u.vaults.is_empty() %}<span class="pill bad">none</span>{% else %}{{ u.vaults }}{% endif %}</td>
       <td>
         {% if u.disabled %}<span class="pill bad">disabled</span>
         {% else if u.must_change %}<span class="pill">awaiting first sign-in</span>
@@ -66,6 +71,7 @@
       <td class="muted small nowrap">{{ u.last_login.trim_end_matches(" UTC") }}</td>
       <td class="actions">
         {% if !u.is_me %}
+        <a class="button" href="/admin/users/{{ u.id }}">Manage</a>
         <form method="post" action="/admin/users/{{ u.id }}" class="inline" data-confirm="Reset the password for {{ u.username }}? They will be signed out." data-confirm-title="Reset password" data-confirm-ok="Reset password">
           <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="reset">
           <button type="submit">Reset password</button>

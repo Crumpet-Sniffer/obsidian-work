@@ -35,7 +35,7 @@ use axum::{
 use tower_http::{catch_panic::CatchPanicLayer, timeout::TimeoutLayer, trace::TraceLayer};
 use tracing_subscriber::EnvFilter;
 
-use handlers::{admin, auth as auth_h, edit, graph as graph_h, ingest, practice as practice_h, vaults};
+use handlers::{admin, auth as auth_h, edit, graph as graph_h, homework, ingest, practice as practice_h, vaults};
 
 pub struct AppInner {
     pub cfg: config::Config,
@@ -132,6 +132,7 @@ async fn run() -> anyhow::Result<()> {
         worker_seen: std::sync::atomic::AtomicI64::new(0),
     });
 
+    state.db.fail_unfinished_homework().await?;
     // Sources added in the background: resume what was running, then start the worker.
     handlers::batches::recover(&state).await;
     tokio::spawn(worker::supervise(state.clone()));
@@ -221,6 +222,9 @@ fn router(state: AppState) -> Router {
         .route("/v/{id}/api/graph/presets/{pid}", axum::routing::delete(graph_h::delete_preset))
         .route("/api/stats", get(stats::stats))
         .route("/api/stats/history", get(stats::history))
+        .route("/v/{id}/api/homework", get(homework::list).post(homework::create))
+        .route("/v/{id}/api/homework/{hid}", get(homework::preview).delete(homework::remove))
+        .route("/v/{id}/api/homework/{hid}/due", put(homework::set_due))
         .route("/v/{id}/api/practice/meta", get(practice_h::meta))
         .route("/v/{id}/api/practice/hub", get(practice_h::hub))
         .route("/v/{id}/api/practice/papers", post(practice_h::add_paper))
@@ -262,6 +266,9 @@ fn router(state: AppState) -> Router {
         .route("/v/{id}/new-tab", get(vaults::new_tab))
         .route("/v/{id}/sources", get(ingest::sources_page))
         .route("/v/{id}/practice", get(practice_h::page))
+        .route("/homework", get(homework::my_page))
+        .route("/homework/{hid}/start", post(homework::start))
+        .route("/v/{id}/homework/set", get(homework::set_page))
         .route("/admin/vaults/{id}/papers", get(practice_h::papers_page))
         .route("/vaults/new", get(admin::new_vault_form))
         .route("/admin/microsidian", post(ingest::save_settings))
@@ -272,7 +279,8 @@ fn router(state: AppState) -> Router {
         .route("/v/{id}/o/{*path}", get(vaults::original))
         .route("/admin", get(admin::dashboard))
         .route("/admin/users", post(admin::create_user))
-        .route("/admin/users/{id}", post(admin::user_action))
+        .route("/admin/users/{id}", get(admin::manage_user).post(admin::user_action))
+        .route("/admin/users/{id}/access", post(admin::save_user))
         .route("/admin/vaults/{id}", get(admin::manage_vault))
         .route("/admin/vaults/{id}/backups/{name}", get(admin::download_backup))
         .route("/admin/vaults/{id}/settings", post(admin::vault_settings))
@@ -301,6 +309,7 @@ fn router(state: AppState) -> Router {
         .route("/static/ingest.js", get(static_ingest_js))
         .route("/static/practice.js", get(static_practice_js))
         .route("/static/papers.js", get(static_papers_js))
+        .route("/static/homework.js", get(static_homework_js))
         .route("/favicon.svg", get(favicon))
         .route("/robots.txt", get(|| async { "User-agent: *\nDisallow: /\n" }))
         .fallback(|| async { errors::AppError::NotFound })
@@ -394,6 +403,13 @@ async fn static_papers_js() -> impl IntoResponse {
     (
         [(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "public, max-age=3600")],
         include_str!("../static/papers.js"),
+    )
+}
+
+async fn static_homework_js() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "public, max-age=3600")],
+        include_str!("../static/homework.js"),
     )
 }
 

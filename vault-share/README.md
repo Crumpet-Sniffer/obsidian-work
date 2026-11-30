@@ -19,8 +19,10 @@ notes. Wikilinks, embeds, the folder tree, search and the graph all work. Nothin
 | Resources | Admins see a live tracker (top right, or in the status bar on note pages) of the NAS's CPU, memory and data disk, and the site's own CPU and memory (server plus ingest worker); click it for details. |
 | Reading | Obsidian-style `[[wikilinks]]`, `[[Note#Heading\|alias]]`, `![[image.png\|300]]` embeds, audio/video/PDF, `==highlights==`, callouts (`> [!NOTE]`), task lists, tables, footnotes, frontmatter hidden |
 | Navigation | Collapsible file tree, full-text search, mobile layout, dark mode |
-| Accounts | Admin creates accounts with a one-time password; classmates must set their own at first sign-in |
-| Roles | **Users** can open and edit every vault, create vaults, and add and remove sources. **Admins** can also create accounts, delete or replace vaults, and change the Microsidian settings. |
+| Accounts | Admin creates accounts with a one-time password; at first sign-in classmates type their own twice (the one-time password is not asked for again) |
+| Roles | **Users** can open and edit the vaults chosen for them (and any they create), and add and remove sources in them. **Admins** can open every vault, and also create accounts, set homework, delete or replace vaults, and change the Microsidian settings. The resource tracker and API spend are for admins only. |
+| Vault access | **Admin → Accounts**: tick the vaults when creating a user, or later under **Manage** (which also renames the account). A vault a user has not been given does not exist for them. When upgrading, existing users keep every vault there is; vaults made afterwards by an admin must be ticked for each user. |
+| Homework | **Set homework** on each vault (admins): a quiz, a test (exam-style, no hints), a retrieval task on one document, or chosen past paper questions, with a date to complete it by. It goes to every user who can open the vault. The questions are written or chosen once, so everyone gets the same ones. Users find it under **Homework** in the top bar, have one go, and cannot check answers before handing in; late work is accepted and marked as late. The same page shows who has and has not handed it in, and their scores. Past paper questions are also in the question hub with their mark schemes, so users can look those up. |
 | Admin | Reset passwords, disable or delete accounts, promote/demote, activity log |
 
 ## Security controls
@@ -53,7 +55,7 @@ notes. Wikilinks, embeds, the folder tree, search and the graph all work. Nothin
 - Upload size is capped at 512 MB by default, and uploads are streamed to disk, never held in memory. Only one extraction runs at a time.
 
 **Authorization**
-- Every vault page and file needs a signed-in account. Every account can open every vault; deleting or replacing a vault, creating accounts and changing settings need the admin role.
+- Every vault page and file needs a signed-in account that can open that vault (admins: every vault; users: the ones chosen for them); deleting or replacing a vault, creating accounts, setting homework and changing settings need the admin role.
 - File access is only possible for paths in the vault's index, which excludes traversal, hidden files and symlinks.
 
 **Operations**
@@ -144,7 +146,7 @@ Then open http://127.0.0.1:8080. The initial admin password is printed in the lo
 
 ## Editing
 
-Every account can edit every vault (create, edit, rename, move, delete notes and folders, paste images). Only give accounts to people you trust with that.
+Every account can edit the vaults it can open (create, edit, rename, move, delete notes and folders, paste images). Only give access to people you trust with that.
 
 - **Editor:** open a note and press **Ctrl+E** (or the pencil). It autosaves, completes `[[links]]`, and pastes or drops images as attachments. A save is refused (and you are asked what to do) if the note changed on the server since you opened it.
 - **Files:** use the buttons above the file list, or right-click an item. Renaming a note can update links in other notes. Items can be dragged onto folders.

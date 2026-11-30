@@ -7,7 +7,7 @@
 </div>
 {% if vaults.is_empty() %}
 <div class="empty card">
-  <p>No vaults yet. Create one to start adding notes and sources.</p>
+  <p>{% if let Some(u) = page.user %}{% if u.is_admin %}No vaults yet. Create one to start adding notes and sources.{% else %}No vaults have been shared with you yet. Ask an admin to add you to one, or create your own.{% endif %}{% endif %}</p>
   <p><a class="button primary" href="/vaults/new">Create a vault</a></p>
 </div>
 {% else %}
@@ -23,6 +23,7 @@
       <a class="button primary" href="/v/{{ v.id }}/graph"><svg class="ic"><use href="#i-graph"/></svg>Graph</a>
       <a class="button" href="/v/{{ v.id }}"><svg class="ic"><use href="#i-book"/></svg>Notes</a>
       <a class="button" href="/v/{{ v.id }}/practice"><svg class="ic"><use href="#i-practice"/></svg>Practice</a>
+      {% if let Some(u) = page.user %}{% if u.is_admin %}<a class="button" href="/v/{{ v.id }}/homework/set"><svg class="ic"><use href="#i-check-circle"/></svg>Set homework</a>{% endif %}{% endif %}
       <a class="button" href="/v/{{ v.id }}/sources"><svg class="ic"><use href="#i-upload"/></svg>Add sources</a>
     </div>
   </li>

@@ -147,6 +147,8 @@ pub async fn password_form(user: CurrentUser) -> Response {
 #[derive(Deserialize)]
 pub struct PasswordForm {
     csrf: String,
+    /// Not asked for at the first sign-in after an account is made or its password reset.
+    #[serde(default)]
     current: String,
     new_password: String,
     confirm: String,
@@ -166,7 +168,10 @@ pub async fn password_submit(
     let Some(row) = st.db.get_user(user.id).await? else {
         return Ok(Redirect::to("/login").into_response());
     };
-    if f.current.len() > auth::MAX_PASSWORD_LEN || !auth::verify_password_async(f.current.clone(), row.password_hash).await {
+    // At the first sign-in they have only just typed the one-time password, so it is not asked for again. The
+    // database decides this, not the form.
+    let first = row.must_change_password;
+    if !first && (f.current.len() > auth::MAX_PASSWORD_LEN || !auth::verify_password_async(f.current.clone(), row.password_hash.clone()).await) {
         st.limiter.fail(&user_key, auth::MAX_FAILS_PER_USER);
         st.db.audit(user.audit_id(), Some(ip), "password_change_failed", String::new()).await;
         return Ok(password_page(&user, Some("Your current password is incorrect.".into()), StatusCode::UNAUTHORIZED));
@@ -174,7 +179,12 @@ pub async fn password_submit(
     if f.new_password != f.confirm {
         return Ok(password_page(&user, Some("The new passwords do not match.".into()), StatusCode::BAD_REQUEST));
     }
-    if f.new_password == f.current {
+    let reused = if first {
+        f.new_password.len() <= auth::MAX_PASSWORD_LEN && auth::verify_password_async(f.new_password.clone(), row.password_hash).await
+    } else {
+        f.new_password == f.current
+    };
+    if reused {
         return Ok(password_page(&user, Some("Choose a password you have not used here before.".into()), StatusCode::BAD_REQUEST));
     }
     if let Err(msg) = auth::validate_new_password(&f.new_password, &user.username) {

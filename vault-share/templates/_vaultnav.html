@@ -3,6 +3,7 @@
   <div class="vault-tabs">
     <a href="/v/{{ vault_id }}"><svg class="ic"><use href="#i-file"/></svg>Notes</a>
     <a href="/v/{{ vault_id }}/practice"{% if section == "practice" %} aria-current="page"{% endif %}><svg class="ic"><use href="#i-practice"/></svg>Practice</a>
+    {% if let Some(u) = page.user %}{% if u.is_admin %}<a href="/v/{{ vault_id }}/homework/set"{% if section == "homework" %} aria-current="page"{% endif %}><svg class="ic"><use href="#i-check-circle"/></svg>Set homework</a>{% else %}<a href="/homework"><svg class="ic"><use href="#i-check-circle"/></svg>Homework</a>{% endif %}{% endif %}
     <a href="/v/{{ vault_id }}/sources"{% if section == "sources" %} aria-current="page"{% endif %}><svg class="ic"><use href="#i-upload"/></svg>Add sources</a>
     <a href="/v/{{ vault_id }}/graph"><svg class="ic"><use href="#i-graph"/></svg>Graph</a>
   </div>

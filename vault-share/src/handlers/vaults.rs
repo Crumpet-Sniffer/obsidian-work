@@ -24,13 +24,26 @@ use crate::{
 
 const MAX_NOTE_BYTES: u64 = 5 * 1024 * 1024;
 
-/// Load a vault for a signed-in user. Every account can open and edit every vault; only administrators
-/// can delete one.
-pub async fn authorize(st: &AppState, _user: &CurrentUser, id: &str) -> AppResult<VaultRow> {
+/// Load a vault for a signed-in user. Admins can open every vault; standard users only the ones chosen for their
+/// account (to others it does not exist). Whoever can open a vault can edit it; only administrators can delete one.
+pub async fn authorize(st: &AppState, user: &CurrentUser, id: &str) -> AppResult<VaultRow> {
     if !is_valid_id(id) {
         return Err(AppError::NotFound);
     }
+    if !user.is_admin && !st.db.has_vault_access(user.id, id.to_string()).await? {
+        return Err(AppError::NotFound);
+    }
     st.db.get_vault(id.to_string()).await?.ok_or(AppError::NotFound)
+}
+
+/// The vaults an account can open, by name.
+pub async fn vaults_for(st: &AppState, user: &CurrentUser) -> AppResult<Vec<VaultRow>> {
+    let mut vaults = st.db.list_vaults().await?;
+    if !user.is_admin {
+        let mine = st.db.vault_ids_of(user.id).await?;
+        vaults.retain(|v| mine.contains(&v.id));
+    }
+    Ok(vaults)
 }
 
 pub async fn index_for(st: &AppState, id: &str) -> AppResult<Arc<VaultIndex>> {
@@ -44,7 +57,7 @@ pub async fn index_for(st: &AppState, id: &str) -> AppResult<Arc<VaultIndex>> {
 }
 
 pub async fn home(State(st): State<AppState>, user: CurrentUser) -> AppResult {
-    let vaults = st.db.list_vaults().await?;
+    let vaults = vaults_for(&st, &user).await?;
     Ok(render(&HomePage {
         page: PageCtx::for_user(&user),
         vaults: vaults

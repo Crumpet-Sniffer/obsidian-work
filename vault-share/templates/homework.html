@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Homework{% endblock %}
+{% block head %}<script src="/static/homework.js?v={{ page.asset_v }}" defer></script>{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Homework</h1>
+</div>
+{% if !error.is_empty() %}<p class="alert error" role="alert">{{ error }}</p>{% endif %}
+{% if let Some(u) = page.user %}
+{% if u.is_admin %}
+<section class="card">
+  <p>This is where standard users find the work they have been set. To set work, or to see who has done it, choose a vault.</p>
+  {% if vaults.is_empty() %}<p class="muted">No vaults yet.</p>{% else %}
+  <p class="btn-row">{% for v in vaults %}<a class="button" href="/v/{{ v.0 }}/homework/set">{{ v.1 }}</a> {% endfor %}</p>
+  {% endif %}
+</section>
+{% else %}
+<h2 class="hw-h">To do <span class="pill">{{ todo.len() }}</span></h2>
+{% if todo.is_empty() %}<p class="card muted">Nothing to do. New homework appears here.</p>{% else %}
+<ul class="hw-list">
+  {% for h in todo %}
+  <li class="card hw-item{% if h.overdue %} is-overdue{% endif %}">
+    <div class="hw-main">
+      <p class="hw-kicker muted small">{{ h.kind }} · {{ h.vault_name }} · {{ h.questions }} question{% if h.questions != 1 %}s{% endif %}</p>
+      <h3>{{ h.title }}</h3>
+      {% if !h.instructions.is_empty() %}<p class="hw-instructions">{{ h.instructions }}</p>{% endif %}
+      <p class="hw-due">Complete by <strong><time data-ts="{{ h.due_at }}">{{ h.due }}</time></strong>
+        {% if h.overdue %}<span class="pill bad">Overdue</span>{% endif %}
+        {% if h.state == "started" %}<span class="pill">Started</span>{% endif %}</p>
+    </div>
+    <form method="post" action="/homework/{{ h.id }}/start">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="primary">{% if h.state == "started" %}Continue{% else %}Start{% endif %}</button>
+    </form>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+<h2 class="hw-h">Handed in <span class="pill">{{ done.len() }}</span></h2>
+{% if done.is_empty() %}<p class="card muted">Nothing handed in yet.</p>{% else %}
+<ul class="hw-list">
+  {% for h in done %}
+  <li class="card hw-item">
+    <div class="hw-main">
+      <p class="hw-kicker muted small">{{ h.kind }} · {{ h.vault_name }}</p>
+      <h3>{{ h.title }}</h3>
+      <p class="hw-due small">Due <time data-ts="{{ h.due_at }}">{{ h.due }}</time>{% if h.submitted_at > 0 %} · handed in <time data-ts="{{ h.submitted_at }}">{{ h.submitted }}</time>{% endif %}
+        {% if h.late %}<span class="pill bad">Late</span>{% else %}<span class="pill ok">On time</span>{% endif %}</p>
+      {% if !h.note.is_empty() %}<p class="small muted">{{ h.note }}</p>{% endif %}
+    </div>
+    <div class="hw-result">
+      {% if h.state == "done" %}<strong class="hw-score">{{ h.score }}</strong>{% else if h.state == "marking" %}<span class="pill">Being marked</span>{% else %}<span class="pill bad">Could not be marked</span>{% endif %}
+      <a class="button" href="/v/{{ h.vault_id }}/practice#quiz/{{ h.session_id }}">See answers</a>
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endif %}
+{% endif %}
+{% endblock %}

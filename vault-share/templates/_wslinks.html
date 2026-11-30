@@ -1,4 +1,5 @@
 <nav class="ws-links" aria-label="Vault">
+  {% if let Some(u) = page.user %}{% if u.is_admin %}<a href="/v/{{ vault_id }}/homework/set" title="Set homework for the users of this vault"><svg class="ic"><use href="#i-check-circle"/></svg><span>Set homework</span></a>{% else %}<a href="/homework" title="The homework you have been set"><svg class="ic"><use href="#i-check-circle"/></svg><span>Homework</span></a>{% endif %}{% endif %}
   <a href="/v/{{ vault_id }}/practice" title="Practice: questions, flashcards, study guides, mind maps and the exam coach"><svg class="ic"><use href="#i-practice"/></svg><span>Practice</span></a>
   <a href="/v/{{ vault_id }}/sources" title="Add Word, PowerPoint, PDF files and pictures as notes"><svg class="ic"><use href="#i-upload"/></svg><span>Add sources</span></a>
 </nav>

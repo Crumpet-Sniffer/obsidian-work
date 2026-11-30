@@ -1206,6 +1206,11 @@ impl Db {
         self.call(move |c| c.query_row(&format!("SELECT {D_COLS} FROM flash_decks WHERE id = ?1"), [id], d_row).optional()).await
     }
 
+    /// Whether the row of `table` with this id belongs to the vault.
+    pub async fn in_vault(&self, table: &'static str, id: String, vault: String) -> Result<bool> {
+        self.call(move |c| c.query_row(&format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE id = ?1 AND vault_id = ?2)"), params![id, vault], |r| r.get(0))).await
+    }
+
     pub async fn decks(&self, user: i64, vault: String) -> Result<Vec<Deck>> {
         self.call(move |c| {
             let mut st = c.prepare(&format!("SELECT {D_COLS} FROM flash_decks WHERE user_id = ?1 AND vault_id = ?2 ORDER BY created_at DESC, rowid DESC LIMIT 100"))?;
@@ -1492,12 +1497,12 @@ impl Db {
             let tx = c.transaction()?;
             let (answers, sessions) = match user {
                 Some(u) => (
-                    tx.execute("DELETE FROM attempts WHERE vault_id = ?1 AND user_id = ?2", params![vault, u])?,
-                    tx.execute("DELETE FROM practice_sessions WHERE vault_id = ?1 AND user_id = ?2", params![vault, u])?,
+                    tx.execute("DELETE FROM attempts WHERE vault_id = ?1 AND user_id = ?2 AND session_id NOT IN (SELECT session_id FROM homework_attempts)", params![vault, u])?,
+                    tx.execute("DELETE FROM practice_sessions WHERE vault_id = ?1 AND user_id = ?2 AND id NOT IN (SELECT session_id FROM homework_attempts)", params![vault, u])?,
                 ),
                 None => (
-                    tx.execute("DELETE FROM attempts WHERE vault_id = ?1", params![vault])?,
-                    tx.execute("DELETE FROM practice_sessions WHERE vault_id = ?1", params![vault])?,
+                    tx.execute("DELETE FROM attempts WHERE vault_id = ?1 AND session_id NOT IN (SELECT session_id FROM homework_attempts)", params![vault])?,
+                    tx.execute("DELETE FROM practice_sessions WHERE vault_id = ?1 AND id NOT IN (SELECT session_id FROM homework_attempts)", params![vault])?,
                 ),
             };
             tx.commit()?;

@@ -502,6 +502,41 @@ impl Db {
                  PRAGMA user_version = 16; COMMIT;",
             )?;
         }
+        if version < 17 {
+            // Standard users now open only the vaults chosen for them (vault_access): the ones there already are
+            // keep every vault there is, so nobody loses anything. Homework: work an admin sets for a vault's users,
+            // with the same questions for everyone, and each user's go at it.
+            conn.execute_batch(
+                "BEGIN;
+                 INSERT OR IGNORE INTO vault_access (vault_id, user_id)
+                     SELECT v.id, u.id FROM vaults v, users u WHERE u.role = 'member';
+                 CREATE TABLE homework (
+                     id           TEXT PRIMARY KEY,
+                     vault_id     TEXT NOT NULL,
+                     set_by       INTEGER NOT NULL,
+                     title        TEXT NOT NULL,
+                     kind         TEXT NOT NULL,
+                     instructions TEXT NOT NULL DEFAULT '',
+                     due_at       INTEGER NOT NULL,
+                     settings     TEXT NOT NULL DEFAULT '{}',
+                     question_ids TEXT NOT NULL DEFAULT '[]',
+                     status       TEXT NOT NULL,
+                     error        TEXT NOT NULL DEFAULT '',
+                     created_at   INTEGER NOT NULL
+                 );
+                 CREATE INDEX homework_vault ON homework(vault_id, due_at);
+                 CREATE TABLE homework_attempts (
+                     homework_id  TEXT NOT NULL REFERENCES homework(id) ON DELETE CASCADE,
+                     user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                     session_id   TEXT NOT NULL,
+                     started_at   INTEGER NOT NULL,
+                     submitted_at INTEGER NOT NULL DEFAULT 0,
+                     PRIMARY KEY (homework_id, user_id)
+                 );
+                 CREATE INDEX homework_attempts_session ON homework_attempts(session_id);
+                 PRAGMA user_version = 17; COMMIT;",
+            )?;
+        }
         Ok(Db { conn: Arc::new(Mutex::new(conn)) })
     }
 
@@ -615,6 +650,71 @@ impl Db {
     pub async fn set_role(&self, id: i64, role: &'static str) -> Result<()> {
         self.call(move |c| {
             c.execute("UPDATE users SET role = ?2 WHERE id = ?1", params![id, role]).map(|_| ())
+        })
+        .await
+    }
+
+    /// Give an account a new name. False if another account has it.
+    pub async fn rename_user(&self, id: i64, username: String) -> Result<bool> {
+        self.call(move |c| match c.execute("UPDATE users SET username = ?2 WHERE id = ?1", params![id, username]) {
+            Ok(_) => Ok(true),
+            Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == rusqlite::ErrorCode::ConstraintViolation => Ok(false),
+            Err(e) => Err(e),
+        })
+        .await
+    }
+
+    // ---------- which vaults an account can open (standard users; admins open every vault) ----------
+
+    pub async fn has_vault_access(&self, user_id: i64, vault_id: String) -> Result<bool> {
+        self.call(move |c| {
+            c.query_row(
+                "SELECT EXISTS (SELECT 1 FROM vault_access WHERE vault_id = ?1 AND user_id = ?2)",
+                params![vault_id, user_id],
+                |r| r.get(0),
+            )
+        })
+        .await
+    }
+
+    /// Every (user id, vault id) pair granted.
+    pub async fn vault_access_pairs(&self) -> Result<Vec<(i64, String)>> {
+        self.call(|c| {
+            let mut st = c.prepare("SELECT user_id, vault_id FROM vault_access")?;
+            let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect();
+            rows
+        })
+        .await
+    }
+
+    pub async fn vault_ids_of(&self, user_id: i64) -> Result<std::collections::HashSet<String>> {
+        self.call(move |c| {
+            let mut st = c.prepare("SELECT vault_id FROM vault_access WHERE user_id = ?1")?;
+            let rows = st.query_map([user_id], |r| r.get(0))?.collect();
+            rows
+        })
+        .await
+    }
+
+    pub async fn grant_vault(&self, user_id: i64, vault_id: String) -> Result<()> {
+        self.call(move |c| {
+            c.execute("INSERT OR IGNORE INTO vault_access (vault_id, user_id) VALUES (?1, ?2)", params![vault_id, user_id]).map(|_| ())
+        })
+        .await
+    }
+
+    /// Replace the vaults an account can open. Ids of vaults that do not exist are left out.
+    pub async fn set_vault_access(&self, user_id: i64, vault_ids: Vec<String>) -> Result<()> {
+        self.call(move |c| {
+            let tx = c.transaction()?;
+            tx.execute("DELETE FROM vault_access WHERE user_id = ?1", [user_id])?;
+            for v in vault_ids {
+                tx.execute(
+                    "INSERT OR IGNORE INTO vault_access (vault_id, user_id) SELECT id, ?2 FROM vaults WHERE id = ?1",
+                    params![v, user_id],
+                )?;
+            }
+            tx.commit()
         })
         .await
     }
@@ -800,6 +900,8 @@ impl Db {
             let tx = c.transaction()?;
             tx.execute("DELETE FROM graph_state WHERE vault_id = ?1", [&id])?;
             tx.execute("DELETE FROM graph_presets WHERE vault_id = ?1", [&id])?;
+            // Each user's go at the homework goes with it (ON DELETE CASCADE).
+            tx.execute("DELETE FROM homework WHERE vault_id = ?1", [&id])?;
             for table in ["attempts", "practice_sessions", "questions", "hub_papers", "flash_decks", "coach_messages", "hub_docs", "paper_profiles", "hub_years", "practice_reports"] {
                 tx.execute(&format!("DELETE FROM {table} WHERE vault_id = ?1"), [&id])?;
             }

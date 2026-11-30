@@ -494,6 +494,8 @@
   const quizItems = $("[data-quiz-items]");
   const quizStatus = $("[data-quiz-status]");
 
+  const isHomework = (s) => !!(s.settings && s.settings.homework);
+
   /** Open a set of questions. It gets its own address (#quiz/<id>), so Back, reload and bookmarks find it. */
   async function openSession(id, { fromAddress = false } = {}) {
     if (!fromAddress && TABS.includes(hashTab())) quiz.from = hashTab();
@@ -571,7 +573,12 @@
     if (s.status === "ready") {
       const marks = s.items.reduce((n, q) => n + q.marks, 0);
       const intro = s.kind === "retrieval" ? "Find each answer in the document on the left. " : s.kind === "recall" ? "The document is closed now: answer from memory. " : "";
-      quizStatus.textContent = `${intro}${plural(s.items.length, "question")}, ${plural(marks, "mark")}. Check each answer as you go if you like, then hand ${s.items.length === 1 ? "it" : "them"} in for marking.${s.error ? ` ${s.error}` : ""}`;
+      const them = s.items.length === 1 ? "it" : "them";
+      const hw = s.homework;
+      const next = isHomework(s)
+        ? `Homework${hw ? `, to be handed in by ${when(hw.dueAt)}` : ""}: you have one go, so answer everything before you hand ${them} in.${hw && hw.instructions ? ` Instructions: ${hw.instructions}` : ""}`
+        : `Check each answer as you go if you like, then hand ${them} in for marking.`;
+      quizStatus.textContent = `${intro}${plural(s.items.length, "question")}, ${plural(marks, "mark")}. ${next}${s.error ? ` ${s.error}` : ""}`;
     }
     if (s.status === "marked") {
       // The summary shows the score; this line only says what is not obvious.
@@ -903,7 +910,7 @@
       count();
       li.append(ta, wc);
     }
-    // Before handing in: a hint, and checking this one answer.
+    // Before handing in: a hint, and checking this one answer (not in homework, which is marked when handed in).
     if (s.status === "ready" && !q.check) {
       const act = make("div", "pr-actions pr-q-actions");
       if (q.hint) {
@@ -922,11 +929,13 @@
         act.appendChild(hb);
         li.appendChild(hint);
       }
-      const cb = make("button", "small", q.type === "written" ? "Mark this answer now" : "Check answer");
-      cb.type = "button";
-      cb.title = q.type === "written" ? "Claude marks this answer against the mark scheme now; it is not marked again when you hand in" : "See if this answer is right";
-      cb.addEventListener("click", () => checkOne(li, q, cb));
-      act.appendChild(cb);
+      if (!isHomework(s)) {
+        const cb = make("button", "small", q.type === "written" ? "Mark this answer now" : "Check answer");
+        cb.type = "button";
+        cb.title = q.type === "written" ? "Claude marks this answer against the mark scheme now; it is not marked again when you hand in" : "See if this answer is right";
+        cb.addEventListener("click", () => checkOne(li, q, cb));
+        act.appendChild(cb);
+      }
       li.appendChild(act);
     }
     if (a) li.appendChild(result(q, a, n));
@@ -2327,7 +2336,7 @@
 
   // ---------- clearing the answer history (on My Tests) ----------
   $("[data-history-clear]").addEventListener("click", async (e) => {
-    if (!(await ask({ title: "Clear your answer history?", body: "Every set of questions you have answered in this vault is deleted, with your answers, marks and feedback. Your history and the exam coach's results start again from nothing.\n\nThe questions, flashcards, study guides and mind maps are kept. This cannot be undone.", confirm: "Clear history", danger: true }))) return;
+    if (!(await ask({ title: "Clear your answer history?", body: "Every set of questions you have answered in this vault (apart from homework) is deleted, with your answers, marks and feedback. Your history and the exam coach's results start again from nothing.\n\nThe questions, flashcards, study guides and mind maps are kept. This cannot be undone.", confirm: "Clear history", danger: true }))) return;
     const btn = e.currentTarget;
     btn.disabled = true;
     try {
@@ -3572,6 +3581,7 @@
   }
   function sessionLabel(s) {
     const set = s.settings || {};
+    if (set.homework) return "Homework";
     if (s.kind === "retrieval") return "Retrieval quiz";
     if (s.kind === "recall") return "Mini quiz without the document";
     if (s.kind === "hub") return "Past paper questions";

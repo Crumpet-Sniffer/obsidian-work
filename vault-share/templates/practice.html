@@ -31,6 +31,7 @@
       <button type="button" role="tab" data-tab="coach" aria-selected="false" aria-describedby="pr-group-improve"><svg class="ic" aria-hidden="true"><use href="#i-target"/></svg><span>Exam coach</span></button>
     </div>
     </div>
+    {% if is_admin %}<a class="pr-nav-admin" href="/v/{{ vault_id }}/homework/set"><svg class="ic" aria-hidden="true"><use href="#i-check-circle"/></svg><span>Set homework</span></a>{% else %}<a class="pr-nav-admin" href="/homework"><svg class="ic" aria-hidden="true"><use href="#i-check-circle"/></svg><span>Homework</span></a>{% endif %}
     {% if is_admin %}<a class="pr-nav-admin" href="/admin/vaults/{{ vault_id }}/papers"><svg class="ic" aria-hidden="true"><use href="#i-settings"/></svg><span>Manage past papers</span></a>{% endif %}
   </nav>
   <div class="pr-main">

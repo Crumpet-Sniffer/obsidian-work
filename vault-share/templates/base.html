@@ -23,6 +23,7 @@
   <nav class="nav" aria-label="Site">
     {% if !u.must_change %}
     <a class="nav-link" href="/"><svg class="ic"><use href="#i-grid"/></svg><span>Vaults</span></a>
+    {% if !u.is_admin %}<a class="nav-link" href="/homework"><svg class="ic"><use href="#i-check-circle"/></svg><span>Homework</span></a>{% endif %}
     {% if u.is_admin %}<a class="nav-link" href="/admin"><svg class="ic"><use href="#i-settings"/></svg><span>Admin</span></a>{% endif %}
     {% endif %}
     <details class="account">

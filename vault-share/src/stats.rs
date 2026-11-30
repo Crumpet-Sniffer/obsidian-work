@@ -210,7 +210,11 @@ pub async fn history(State(st): State<AppState>, user: CurrentUser) -> ApiResult
 /// How far back the spend figure in the tracker looks.
 const SPEND_WINDOW: i64 = 30 * 60;
 
+/// The live figures for the tracker: the NAS, the site and what calls to Claude have cost lately (admins only).
 pub async fn stats(State(st): State<AppState>, user: CurrentUser) -> ApiResult {
+    if !user.is_admin {
+        return Err(crate::handlers::edit::ApiErr::Forbidden("Only an admin can see this.".into()));
+    }
     let st2 = st.clone();
     let mut snap = tokio::task::spawn_blocking(move || {
         let pid = st2.worker_pid.load(std::sync::atomic::Ordering::Relaxed);
@@ -218,9 +222,9 @@ pub async fn stats(State(st): State<AppState>, user: CurrentUser) -> ApiResult {
         s.sample(&st2.cfg.data_dir, pid)
     })
     .await?;
-    // What calls to Claude cost in the last half hour: the whole site's for an admin, otherwise the account's own.
+    // What calls to Claude cost the whole site in the last half hour.
     let since = crate::db::now() - SPEND_WINDOW;
-    let (micro, calls) = st.db.usage_since(since, if user.is_admin { None } else { Some(user.id) }).await?;
+    let (micro, calls) = st.db.usage_since(since, None).await?;
     let usd = crate::spend::usd(micro);
     if snap.is_null() {
         snap = json!({});
@@ -230,7 +234,7 @@ pub async fn stats(State(st): State<AppState>, user: CurrentUser) -> ApiResult {
         "usd": usd,
         "calls": calls,
         "minutes": SPEND_WINDOW / 60,
-        "everyone": user.is_admin,
+        "everyone": true,
     });
     ok(snap)
 }

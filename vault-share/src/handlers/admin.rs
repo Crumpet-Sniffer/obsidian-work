@@ -15,7 +15,7 @@ use crate::{
     errors::{AppError, AppResult},
     handlers::{auth::CsrfForm, ingest},
     templates::{
-        fmt_bytes, fmt_ts, render, AdminPage, AuditView, BackupView, MessagePage, MsView, Opt, PageCtx, PromptView, UserView,
+        fmt_bytes, fmt_ts, render, AdminPage, AuditView, BackupView, MessagePage, MsView, Opt, PageCtx, PromptView, UserAdminPage, UserView,
         VaultAdminPage, VaultAdminView, VaultNewPage,
     },
     vault::{self, is_valid_id, ImportError, Limits},
@@ -54,12 +54,15 @@ pub async fn dashboard(
     AdminUser(user): AdminUser,
     axum::extract::Query(q): axum::extract::Query<DashboardQuery>,
 ) -> AppResult {
+    let all_vaults = st.db.list_vaults().await?;
+    let access = st.db.vault_access_pairs().await?;
     let users = st
         .db
         .list_users()
         .await?
         .into_iter()
         .map(|u| UserView {
+            vaults: all_vaults.iter().filter(|v| access.iter().any(|(uid, vid)| *uid == u.id && *vid == v.id)).map(|v| v.name.clone()).collect::<Vec<_>>().join(", "),
             is_me: u.id == user.id,
             id: u.id,
             username: u.username,
@@ -70,7 +73,7 @@ pub async fn dashboard(
             last_login: u.last_login_at.map(fmt_ts).unwrap_or_else(|| "never".into()),
         })
         .collect();
-    let vaults = st.db.list_vaults().await?.into_iter().map(vault_view).collect();
+    let vaults = all_vaults.into_iter().map(vault_view).collect();
     let audit = st
         .db
         .recent_audit(100)
@@ -236,28 +239,32 @@ pub async fn dashboard(
 
 // ---------------------------------------------------------------- users
 
-#[derive(Deserialize)]
-pub struct NewUserForm {
-    csrf: String,
-    username: String,
-    #[serde(default)]
-    role: String,
+/// A form with a tick box per vault arrives as one `vault=<id>` pair for each box ticked.
+fn field<'a>(form: &'a [(String, String)], name: &str) -> &'a str {
+    form.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str()).unwrap_or("")
+}
+
+fn ticked_vaults(form: &[(String, String)]) -> Vec<String> {
+    form.iter().filter(|(k, _)| k == "vault").map(|(_, v)| v.clone()).collect()
 }
 
 pub async fn create_user(
     State(st): State<AppState>,
     ClientIp(ip): ClientIp,
     AdminUser(user): AdminUser,
-    Form(f): Form<NewUserForm>,
+    Form(f): Form<Vec<(String, String)>>,
 ) -> AppResult {
-    user.check_csrf(&f.csrf)?;
-    let username = f.username.trim().to_string();
+    user.check_csrf(field(&f, "csrf"))?;
+    let username = field(&f, "username").trim().to_string();
     auth::validate_username(&username).map_err(AppError::BadRequest)?;
-    let role = if f.role == "admin" { "admin" } else { "member" };
+    let role = if field(&f, "role") == "admin" { "admin" } else { "member" };
     let temp = auth::generate_temp_password();
     let hash = auth::hash_password_async(temp.clone()).await?;
-    if st.db.create_user(username.clone(), hash, role, true).await?.is_none() {
+    let Some(new_id) = st.db.create_user(username.clone(), hash, role, true).await? else {
         return Err(AppError::BadRequest("That username is already taken.".into()));
+    };
+    if role == "member" {
+        st.db.set_vault_access(new_id, ticked_vaults(&f)).await?;
     }
     st.db.audit(user.audit_id(), Some(ip), "user_created", format!("{username} ({role})")).await;
     Ok(message(
@@ -266,6 +273,69 @@ pub async fn create_user(
         format!("Give {username} this one-time password over a private channel. They will have to choose their own password when they first sign in. It will not be shown again."),
         Some(temp),
     ))
+}
+
+#[derive(Deserialize)]
+pub struct ManageUserQuery {
+    saved: Option<String>,
+}
+
+/// One account's page: its name, and for a standard user the vaults it can open.
+pub async fn manage_user(
+    State(st): State<AppState>,
+    AdminUser(user): AdminUser,
+    Path(target_id): Path<i64>,
+    axum::extract::Query(q): axum::extract::Query<ManageUserQuery>,
+) -> AppResult {
+    let target = st.db.get_user(target_id).await?.ok_or(AppError::NotFound)?;
+    let mine = st.db.vault_ids_of(target.id).await?;
+    let vaults = st
+        .db
+        .list_vaults()
+        .await?
+        .into_iter()
+        .map(|v| Opt { selected: mine.contains(&v.id), value: v.id, label: v.name })
+        .collect();
+    Ok(render(&UserAdminPage {
+        page: PageCtx::for_user(&user),
+        csrf: user.csrf.clone(),
+        id: target.id,
+        username: target.username,
+        is_admin: target.role == "admin",
+        is_me: target.id == user.id,
+        vaults,
+        saved: q.saved.is_some(),
+    }))
+}
+
+/// Save an account's name and, for a standard user, the vaults it can open (the boxes ticked, and no others).
+pub async fn save_user(
+    State(st): State<AppState>,
+    ClientIp(ip): ClientIp,
+    AdminUser(user): AdminUser,
+    Path(target_id): Path<i64>,
+    Form(f): Form<Vec<(String, String)>>,
+) -> AppResult {
+    user.check_csrf(field(&f, "csrf"))?;
+    let target = st.db.get_user(target_id).await?.ok_or(AppError::NotFound)?;
+    let username = field(&f, "username").trim().to_string();
+    if !username.is_empty() && username != target.username {
+        auth::validate_username(&username).map_err(AppError::BadRequest)?;
+        if !st.db.rename_user(target.id, username.clone()).await? {
+            return Err(AppError::BadRequest("That username is already taken.".into()));
+        }
+        st.db.audit(user.audit_id(), Some(ip.clone()), "user_renamed", format!("{} → {username}", target.username)).await;
+    }
+    if target.role == "member" {
+        st.db.set_vault_access(target.id, ticked_vaults(&f)).await?;
+        let mine = st.db.vault_ids_of(target.id).await?;
+        let names: Vec<String> = st.db.list_vaults().await?.into_iter().filter(|v| mine.contains(&v.id)).map(|v| v.name).collect();
+        let name = if username.is_empty() { target.username } else { username };
+        st.db
+            .audit(user.audit_id(), Some(ip), "user_access", format!("{name}: {}", if names.is_empty() { "no vaults".to_string() } else { names.join(", ") }))
+            .await;
+    }
+    Ok(Redirect::to(&format!("/admin/users/{target_id}?saved=1")).into_response())
 }
 
 #[derive(Deserialize)]
@@ -624,6 +694,9 @@ pub async fn create_vault(
         }
     };
     st.db.create_vault(id.clone(), name.clone(), description, true, files, bytes).await?;
+    if !user.is_admin {
+        st.db.grant_vault(user.id, id.clone()).await?;
+    }
     st.db
         .audit(user.audit_id(), Some(ip), "vault_created", format!("{name}: {files} files, {skipped} skipped"))
         .await;
@@ -810,6 +883,9 @@ fn audit_label(action: &str) -> String {
         "sources_finished" => "Sources filed",
         "sources_queued" => "Sources queued",
         "spend_rate" => "Exchange rate changed",
+        "homework_deleted" => "Homework removed",
+        "homework_set" => "Homework set",
+        "user_access" => "Vault access changed",
         "user_created" => "Account created",
         "user_deleted" => "Account deleted",
         "user_demoted" => "Made a user",
@@ -817,6 +893,7 @@ fn audit_label(action: &str) -> String {
         "user_enabled" => "Account enabled",
         "user_password_reset" => "Password reset",
         "user_promoted" => "Made an admin",
+        "user_renamed" => "Account renamed",
         "vault_created" => "Vault created",
         "vault_deleted" => "Vault deleted",
         "vault_replaced" => "Vault replaced",

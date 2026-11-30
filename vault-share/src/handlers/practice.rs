@@ -17,6 +17,7 @@ use crate::{
     handlers::{
         edit::{check_csrf, ok, ApiErr, ApiResult},
         ingest::Settings,
+        homework,
         vaults::{authorize, index_for},
     },
     practice::{self, paper_label, PaperInfo, Profile, Question, Session, Who, DEFAULT_MARKS, DIFFICULTIES, DOC_KINDS, MAX_MARKS, MAX_QUESTIONS, TYPES},
@@ -25,7 +26,7 @@ use crate::{
     AppState,
 };
 
-fn who(u: &CurrentUser) -> Who {
+pub(crate) fn who(u: &CurrentUser) -> Who {
     (u.id, u.username.clone())
 }
 
@@ -77,7 +78,7 @@ where
         .unwrap_or_else(|_| axum::response::IntoResponse::into_response(ApiErr::Bad("The reply could not be sent.".into())))
 }
 
-fn new_id() -> String {
+pub(crate) fn new_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()
 }
 
@@ -118,7 +119,8 @@ pub async fn meta(State(st): State<AppState>, user: CurrentUser, Path(id): Path<
     let s = Settings::load(&st.db).await?;
     let idx = index_for(&st, &v.id).await?;
     let topics = practice::vault_topics(&idx, &s);
-    let qs = st.db.questions(v.id.clone()).await?;
+    let mut qs = st.db.questions(v.id.clone()).await?;
+    qs.retain(|q| q.source != "homework");
     // The mark levels to write questions at: the ones the past papers use, once there are past papers. A vault with
     // none yet offers the usual levels, and any its other questions have.
     let paper_marks: Vec<i64> = qs.iter().filter(|q| q.source == "paper" && q.marks > 0).map(|q| q.marks).collect();
@@ -243,7 +245,7 @@ pub async fn meta(State(st): State<AppState>, user: CurrentUser, Path(id): Path<
 // ---------------------------------------------------------------- questions as the browser sees them
 
 /// A question for the page. Answers and mark schemes are left out until it has been answered (`reveal`).
-fn question_json(idx: &VaultIndex, vault_id: &str, q: &Question, reveal: bool) -> Value {
+pub(crate) fn question_json(idx: &VaultIndex, vault_id: &str, q: &Question, reveal: bool) -> Value {
     let mut v = json!({
         "id": q.id,
         "number": q.number,
@@ -447,7 +449,7 @@ pub async fn hub(State(st): State<AppState>, user: CurrentUser, Path(id): Path<S
             "generated" => x.source == "generated",
             "mine" => x.source == "generated" && x.user_id == Some(user.id),
             // Retrieval quiz questions belong with their document, not in the bank.
-            _ => x.source != "retrieval",
+            _ => x.source != "retrieval" && x.source != "homework",
         };
         let hay = || format!("{} {} {}", x.text, x.number, x.paper_title).to_lowercase();
         from && (papers.is_empty() || x.paper_id.is_some_and(|p| papers.contains(&p))) && (words.is_empty() || {
@@ -807,14 +809,20 @@ pub async fn generate(State(st): State<AppState>, user: CurrentUser, Path(id): P
 }
 
 /// A document the questions are written from (retrieval quizzes and the mini quiz after them).
-struct ResourceJob {
+pub(crate) struct ResourceJob {
     note: String,
     title: String,
     text: String,
 }
 
+impl ResourceJob {
+    pub(crate) fn new(note: String, title: String, text: String) -> Self {
+        ResourceJob { note, title, text }
+    }
+}
+
 /// What to write for one set of questions.
-struct Generation {
+pub(crate) struct Generation {
     topics: Vec<String>,
     types: Vec<String>,
     marks: Vec<i64>,
@@ -836,6 +844,79 @@ struct Generation {
     resource: Option<ResourceJob>,
     /// More settings to keep with the session.
     extra: Value,
+}
+
+impl Generation {
+    /// A retrieval task set as homework: questions answered by finding them in one document.
+    pub(crate) fn retrieval(topics: Vec<String>, count: usize, resource: ResourceJob) -> Self {
+        Generation {
+            topics,
+            types: RETRIEVAL_TYPES.iter().map(|t| t.to_string()).collect(),
+            marks: vec![1, 2, 3],
+            difficulty: "mixed".into(),
+            count,
+            use_papers: false,
+            profile: None,
+            spec: Vec::new(),
+            focus: String::new(),
+            follow_up: String::new(),
+            avoid: Vec::new(),
+            kind: "homework",
+            prefill: Vec::new(),
+            resource: Some(resource),
+            extra: json!({}),
+        }
+    }
+}
+
+impl QuizChoice {
+    /// Whether any of the questions have to be written (rather than all coming from the past paper bank).
+    pub(crate) fn needs_claude(&self) -> bool {
+        self.source != "bank"
+    }
+
+    /// The choices worth keeping with a piece of homework.
+    pub(crate) fn summary(&self) -> Value {
+        json!({ "topics": self.topics, "difficulty": self.difficulty, "source": self.source, "asked": self.count, "profile": self.profile.as_ref().map(|p| p.id) })
+    }
+
+    /// For homework: the past paper questions taken from the bank, and what Claude still has to write (if anything).
+    /// Nobody's earlier answers are considered, as the same questions go to everyone.
+    pub(crate) async fn into_homework(self, st: &AppState, vault: &str) -> Result<(Vec<i64>, Option<Generation>), ApiErr> {
+        let QuizChoice { topics, types, marks, difficulty, count, use_papers, profile, spec, focus, source } = self;
+        let from_bank: Vec<i64> = if source == "claude" {
+            Vec::new()
+        } else {
+            let all = st.db.questions(vault.to_string()).await?;
+            let want = if source == "bank" { count } else { count / 2 };
+            let paper = profile.as_ref().map(|p| (p.qualification.as_str(), p.paper_number.as_str()));
+            practice::pick_from_bank(&all, &HashSet::new(), &topics, &types, &marks, paper, &spec, want)
+        };
+        if source == "bank" {
+            if from_bank.is_empty() {
+                return Err(ApiErr::Bad("No past paper questions in the bank match these choices. Choose more topics, question types or mark levels, or let Claude write some.".into()));
+            }
+            return Ok((from_bank, None));
+        }
+        let job = Generation {
+            topics,
+            types,
+            marks,
+            difficulty,
+            count: count - from_bank.len(),
+            use_papers,
+            profile,
+            spec,
+            focus,
+            follow_up: String::new(),
+            avoid: Vec::new(),
+            kind: "homework",
+            prefill: Vec::new(),
+            resource: None,
+            extra: json!({}),
+        };
+        Ok((from_bank, Some(job)))
+    }
 }
 
 /// The words of a question, lower-cased, for spotting one written again with small changes.
@@ -911,7 +992,7 @@ async fn start_generation(st: &AppState, user: &CurrentUser, vault: &str, title:
     Ok(created)
 }
 
-async fn write_questions(st: &AppState, who: &Who, vault: &str, g: &Generation) -> Result<Vec<i64>, String> {
+pub(crate) async fn write_questions(st: &AppState, who: &Who, vault: &str, g: &Generation) -> Result<Vec<i64>, String> {
     let (topics, types, marks, difficulty, count, use_papers, profile, spec) =
         (&g.topics[..], &g.types[..], &g.marks[..], g.difficulty.as_str(), g.count, g.use_papers, g.profile.as_ref(), &g.spec[..]);
     let s = Settings::load(&st.db).await.map_err(|_| "The settings could not be read.".to_string())?;
@@ -1013,7 +1094,8 @@ async fn write_questions(st: &AppState, who: &Who, vault: &str, g: &Generation) 
     if qs.is_empty() {
         return Err("Claude's questions could not be used. Try again.".into());
     }
-    let source = if g.resource.is_some() { "retrieval" } else { "generated" };
+    // Homework questions are kept out of the question hub, which shows answers and mark schemes.
+    let source = if g.kind == "homework" { "homework" } else if g.resource.is_some() { "retrieval" } else { "generated" };
     st.db.add_questions(vault.to_string(), source, who.0, qs).await.map_err(|_| "The questions could not be saved.".to_string())
 }
 
@@ -1030,7 +1112,11 @@ pub struct FromHubBody {
 pub(crate) async fn create_hub_session(st: &AppState, user: &CurrentUser, vault: &str, ids: Vec<i64>, title: &str, settings: Value) -> Result<String, ApiErr> {
     let mut seen = HashSet::new();
     let ids: Vec<i64> = ids.into_iter().filter(|i| seen.insert(*i)).take(50).collect();
-    let qs = st.db.questions_by_id(vault.to_string(), ids).await?;
+    let mut qs = st.db.questions_by_id(vault.to_string(), ids).await?;
+    if !user.is_admin && qs.iter().any(|q| q.source == "homework") {
+        let answered: HashSet<i64> = st.db.marked_attempts(user.id, vault.to_string()).await?.iter().filter_map(|a| a.question_id).collect();
+        qs.retain(|q| q.source != "homework" || answered.contains(&q.id));
+    }
     if qs.is_empty() {
         return Err(ApiErr::Bad("Choose at least one question.".into()));
     }
@@ -1117,6 +1203,12 @@ pub async fn session(State(st): State<AppState>, user: CurrentUser, Path((id, si
                 .collect::<Vec<_>>()
         })
         .await?;
+        let mut list = list;
+        if s.settings.get("test").and_then(Value::as_bool).unwrap_or(false) {
+            for q in &mut list {
+                q["hint"] = json!("");
+            }
+        }
         out["items"] = json!(list);
     } else {
         // Answered: show the questions as they were when answered, even if changed or removed since.
@@ -1160,6 +1252,9 @@ pub async fn session(State(st): State<AppState>, user: CurrentUser, Path((id, si
             .await?;
             out["resource"] = r;
         }
+    }
+    if let Some(h) = homework::for_session(&st, &s).await? {
+        out["homework"] = h;
     }
     if s.kind == "recall" {
         if let Some(pid) = s.settings.get("parent").and_then(Value::as_str) {
@@ -1246,6 +1341,7 @@ pub async fn submit(State(st): State<AppState>, user: CurrentUser, Path((id, sid
     let rows: Vec<(Option<i64>, Value, Value, i64)> =
         qs.iter().map(|q| (Some(q.id), q.snapshot(), clean_answer(q, b.answers.get(&q.id.to_string())), q.marks)).collect();
     st.db.add_attempts(s.id.clone(), user.id, v.id.clone(), rows).await?;
+    st.db.homework_handed_in(s.id.clone()).await?;
     tokio::spawn(practice::mark_session(st.clone(), who(&user), s));
     ok(json!({ "ok": true }))
 }
@@ -1278,6 +1374,10 @@ pub async fn check(State(st): State<AppState>, user: CurrentUser, Path((id, sid)
     }
     if !s.question_ids.contains(&b.question_id) {
         return Err(ApiErr::NotFound);
+    }
+    // Checking shows the answer, which would make homework scores mean nothing.
+    if s.settings.get("homework").is_some() {
+        return Err(ApiErr::Bad("Homework is marked when you hand it in.".into()));
     }
     let mut q = st.db.questions_by_id(v.id.clone(), vec![b.question_id]).await?.pop().ok_or(ApiErr::NotFound)?;
     let answer = clean_answer(&q, Some(&b.answer));
@@ -1696,7 +1796,10 @@ pub async fn decks(State(st): State<AppState>, user: CurrentUser, Path(id): Path
     ok(json!({ "decks": list.iter().map(|d| deck_json(d, false)).collect::<Vec<_>>() }))
 }
 
-async fn own_deck(st: &AppState, user: &CurrentUser, did: &str) -> Result<practice::Deck, ApiErr> {
+async fn own_deck(st: &AppState, user: &CurrentUser, vault: &str, did: &str) -> Result<practice::Deck, ApiErr> {
+    if !st.db.in_vault("flash_decks", did.to_string(), vault.to_string()).await? {
+        return Err(ApiErr::NotFound);
+    }
     let d = st.db.deck(did.to_string()).await?.ok_or(ApiErr::NotFound)?;
     if d.user_id != user.id {
         return Err(ApiErr::NotFound);
@@ -1706,7 +1809,7 @@ async fn own_deck(st: &AppState, user: &CurrentUser, did: &str) -> Result<practi
 
 pub async fn deck(State(st): State<AppState>, user: CurrentUser, Path((id, did)): Path<(String, String)>) -> ApiResult {
     authorize(&st, &user, &id).await?;
-    let d = own_deck(&st, &user, &did).await?;
+    let d = own_deck(&st, &user, &id, &did).await?;
     ok(deck_json(&d, true))
 }
 
@@ -1718,7 +1821,7 @@ pub struct ProgressBody {
 pub async fn deck_progress(State(st): State<AppState>, user: CurrentUser, Path((id, did)): Path<(String, String)>, headers: HeaderMap, Json(b): Json<ProgressBody>) -> ApiResult {
     check_csrf(&user, &headers)?;
     authorize(&st, &user, &id).await?;
-    let d = own_deck(&st, &user, &did).await?;
+    let d = own_deck(&st, &user, &id, &did).await?;
     let n = d.cards.as_array().map(|a| a.len()).unwrap_or(0);
     let clean = clean_progress(b.progress, n);
     // Every card reviewed at least once: the deck the coach set is done.
@@ -1743,7 +1846,7 @@ pub struct CardsBody {
 pub async fn deck_cards(State(st): State<AppState>, user: CurrentUser, Path((id, did)): Path<(String, String)>, headers: HeaderMap, Json(b): Json<CardsBody>) -> ApiResult {
     check_csrf(&user, &headers)?;
     authorize(&st, &user, &id).await?;
-    let d = own_deck(&st, &user, &did).await?;
+    let d = own_deck(&st, &user, &id, &did).await?;
     if d.status != "ready" {
         return Err(ApiErr::Bad("These cards are still being written.".into()));
     }
@@ -1761,7 +1864,7 @@ pub async fn deck_cards(State(st): State<AppState>, user: CurrentUser, Path((id,
     let n = cards.len();
     let progress = clean_progress(b.progress, n);
     st.db.set_deck_cards(d.id.clone(), user.id, json!(cards), Value::Object(progress)).await?;
-    let d = own_deck(&st, &user, &did).await?;
+    let d = own_deck(&st, &user, &id, &did).await?;
     ok(deck_json(&d, true))
 }
 
@@ -2148,6 +2251,9 @@ pub async fn start_task(State(st): State<AppState>, user: CurrentUser, Path((id,
     check_csrf(&user, &headers)?;
     let v = authorize(&st, &user, &id).await?;
     let t = st.db.coach_task(tid, user.id).await?.ok_or(ApiErr::NotFound)?;
+    if !st.db.in_vault("coach_tasks", tid.to_string(), v.id.clone()).await? {
+        return Err(ApiErr::NotFound);
+    }
     if !t.session_id.is_empty() && t.status != "set" {
         return ok(started_json(&t, &t.session_id));
     }
