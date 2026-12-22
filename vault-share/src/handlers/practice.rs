@@ -1210,6 +1210,9 @@ pub async fn session(State(st): State<AppState>, user: CurrentUser, Path((id, si
             }
         }
         out["items"] = json!(list);
+        if s.status == "ready" {
+            out["drafts"] = st.db.draft(s.id.clone()).await?;
+        }
     } else {
         // Answered: show the questions as they were when answered, even if changed or removed since.
         let vid = v.id.clone();
@@ -1314,6 +1317,22 @@ fn clean_answer(q: &Question, a: Option<&Value>) -> Value {
         }
         _ => json!({ "text": a.get("text").and_then(Value::as_str).unwrap_or("").chars().filter(|c| !c.is_control() || *c == '\n').take(20_000).collect::<String>() }),
     }
+}
+
+/// Save the answers typed so far, so closing the page loses nothing. Same shape as handing in; nothing is marked.
+pub async fn save_draft(State(st): State<AppState>, user: CurrentUser, Path((id, sid)): Path<(String, String)>, headers: HeaderMap, Json(b): Json<SubmitBody>) -> ApiResult {
+    check_csrf(&user, &headers)?;
+    let v = authorize(&st, &user, &id).await?;
+    let s = own_session(&st, &user, &v.id, &sid).await?;
+    let qs = st.db.questions_by_id(v.id.clone(), s.question_ids.clone()).await?;
+    let answers: serde_json::Map<String, Value> = qs
+        .iter()
+        .filter_map(|q| b.answers.get(&q.id.to_string()).map(|a| (q.id.to_string(), clean_answer(q, Some(a)))))
+        .collect();
+    if !st.db.save_draft(s.id.clone(), Value::Object(answers)).await? {
+        return Err(ApiErr::Bad("These answers have already been handed in.".into()));
+    }
+    ok(json!({ "ok": true }))
 }
 
 /// Hand in the answers. They are saved at once and marked in the background (written ones by Claude).

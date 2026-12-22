@@ -500,6 +500,7 @@
   async function openSession(id, { fromAddress = false } = {}) {
     if (!fromAddress && TABS.includes(hashTab())) quiz.from = hashTab();
     if (!fromAddress && location.hash !== `#quiz/${id}`) history.pushState({ quiz: id }, "", `#quiz/${id}`);
+    saveDraft();
     show("quiz");
     quiz.id = id;
     quiz.data = null;
@@ -522,6 +523,9 @@
     $("[data-quiz-after]").hidden = true;
     quizItems.replaceChildren();
     quizStatus.textContent = "";
+    showSaved("");
+    // Any save still on its way goes first, so the answers read back are the latest.
+    await draft.queue;
     await refreshSession();
   }
 
@@ -586,6 +590,8 @@
       $("[data-quiz-score]").textContent = `${s.score} / ${s.total}`;
     }
     if (s.status !== "marking" || !quizItems.children.length) renderItems(s);
+    if (s.status === "ready") draft.sent = draft.done = JSON.stringify(collectAnswers());
+    else showSaved("");
     $("[data-quiz-actions]").hidden = s.status !== "ready";
     $("[data-quiz-after]").hidden = s.status !== "marked";
     // After a retrieval quiz: the mini quiz without the document (or the one already taken).
@@ -678,6 +684,7 @@
   }
   /** Leaving a quiz: no more checking on it, and the clock stops. */
   function leaveQuiz() {
+    saveDraft();
     window.clearTimeout(quiz.poll);
     stopQuizClock();
     quiz.id = null;
@@ -833,7 +840,8 @@
     li.appendChild(body);
     const a = markingOf(q);
     const locked = s.status === "marked" || s.status === "marking" || !!q.check;
-    const ans = (a && a.answer) || {};
+    // Not handed in or checked yet: what was saved as it was typed.
+    const ans = a ? a.answer || {} : (s.status === "ready" && s.drafts && s.drafts[q.id]) || {};
     const fb = (a && a.feedback) || {};
     if (q.type === "fill") {
       const inputs = placeBlanks(body, q.id, locked, ans.blanks);
@@ -1232,6 +1240,61 @@
     }
     return out;
   }
+
+  // ----- autosave: answers are kept on the server as they are given, so closing the page loses nothing.
+  // `sent` is the newest save asked for, `done` the newest the server has confirmed.
+  const draft = { sent: "", done: "", timer: 0, failed: false, queue: Promise.resolve() };
+  function showSaved(text) { $("[data-quiz-saved]").textContent = text; }
+  /** Save the open quiz's answers if they have changed. `closing`: the page may be going away, so send at once. */
+  function saveDraft(closing = false) {
+    window.clearTimeout(draft.timer);
+    const s = quiz.data;
+    if (!s || s.id !== quiz.id || s.status !== "ready" || !quizItems.children.length) return;
+    const answers = collectAnswers();
+    const text = JSON.stringify(answers);
+    if (text === (closing ? draft.done : draft.sent)) return;
+    draft.sent = text;
+    s.drafts = answers;
+    const body = JSON.stringify({ answers });
+    const send = async () => {
+      try {
+        const res = await fetch(`${base}/practice/sessions/${s.id}/draft`, {
+          method: "PUT",
+          credentials: "same-origin",
+          headers: { "X-CSRF-Token": csrf, "Content-Type": "application/json" },
+          body,
+          // Lets the request finish after the tab closes. Browsers allow this only for bodies under 64 KiB.
+          keepalive: new Blob([body]).size < 60000,
+        });
+        // 400: the set has been handed in meanwhile (here or in another tab), so there is nothing left to save.
+        if (!res.ok && res.status !== 400) throw new Error(String(res.status));
+        draft.done = text;
+        draft.failed = false;
+        if (quiz.id === s.id) showSaved("Saved");
+      } catch {
+        draft.failed = true;
+        if (draft.sent === text) draft.sent = "";
+        if (quiz.id !== s.id) return;
+        showSaved("Not saved yet, trying again");
+        window.clearTimeout(draft.timer);
+        draft.timer = window.setTimeout(saveDraft, 5000);
+      }
+    };
+    if (closing) send();
+    else draft.queue = draft.queue.then(send);
+  }
+  // Typing, ticking, and the formula builder's clicks, drags and keys. Nothing is sent unless an answer changed.
+  for (const type of ["input", "change", "click", "drop", "keydown"]) {
+    quizItems.addEventListener(type, () => {
+      window.clearTimeout(draft.timer);
+      // A tick or a finished box is saved at once; typing, after a short pause.
+      draft.timer = window.setTimeout(saveDraft, type === "change" ? 0 : 800);
+    });
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveDraft(true); });
+  window.addEventListener("pagehide", () => saveDraft(true));
+  // Only when a save has failed is there something to lose by leaving: the browser asks first.
+  window.addEventListener("beforeunload", (e) => { if (draft.failed && quiz.id) { e.preventDefault(); e.returnValue = ""; } });
 
   // ----- one at a time, the dots and the summary
   function layout() {

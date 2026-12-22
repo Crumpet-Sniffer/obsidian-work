@@ -537,6 +537,14 @@ impl Db {
                  PRAGMA user_version = 17; COMMIT;",
             )?;
         }
+        if version < 18 {
+            // Answers to a set of questions not yet handed in, saved as they are typed.
+            conn.execute_batch(
+                "BEGIN;
+                 ALTER TABLE practice_sessions ADD COLUMN draft TEXT NOT NULL DEFAULT '';
+                 PRAGMA user_version = 18; COMMIT;",
+            )?;
+        }
         Ok(Db { conn: Arc::new(Mutex::new(conn)) })
     }
 

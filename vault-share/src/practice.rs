@@ -1117,6 +1117,18 @@ impl Db {
         .await
     }
 
+    /// Keep the answers typed so far, while the session is still open for answering. Its own column, so it never
+    /// overwrites (or is overwritten by) an answer being checked. False if the session is no longer open.
+    pub async fn save_draft(&self, id: String, answers: Value) -> Result<bool> {
+        self.call(move |c| c.execute("UPDATE practice_sessions SET draft = ?2 WHERE id = ?1 AND status = 'ready'", params![id, answers.to_string()]).map(|n| n > 0)).await
+    }
+
+    /// The answers saved by `save_draft` (an empty object if none).
+    pub async fn draft(&self, id: String) -> Result<Value> {
+        let text: String = self.call(move |c| c.query_row("SELECT draft FROM practice_sessions WHERE id = ?1", [id], |r| r.get(0))).await?;
+        Ok(serde_json::from_str(&text).unwrap_or_else(|_| serde_json::json!({})))
+    }
+
     /// Replace a session's settings (they also hold answers already checked one at a time).
     pub async fn set_session_settings(&self, id: String, settings: Value) -> Result<()> {
         self.call(move |c| c.execute("UPDATE practice_sessions SET settings = ?2, updated_at = ?3 WHERE id = ?1", params![id, settings.to_string(), now()]).map(|_| ())).await
