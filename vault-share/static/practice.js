@@ -1000,6 +1000,9 @@
     }
   }
 
+  // Answers marked before levels were understood list each level's descriptor as a point: those are not shown.
+  const isLevel = (point) => /^\s*Level \d/.test(String(point || ""));
+
   function result(q, a, n) {
     const box = make("div", "pr-result");
     const fb = a.feedback || {};
@@ -1054,6 +1057,20 @@
       why.append(make("strong", "", "Why this is the answer: "), document.createTextNode(q.explanation));
       box.appendChild(why);
     }
+    // A levels-based scheme: the one level the answer sits in. Its points are what could be discussed, not all required.
+    const level = fb.level;
+    if (level) {
+      const p = make("p", "small");
+      p.append(make("strong", "", `Level ${level.number} (${level.min}–${level.max} marks). `), document.createTextNode(level.why || ""));
+      box.appendChild(p);
+      if (level.next) {
+        const up = make("p", "small");
+        up.append(make("strong", "", "To reach the next level: "), document.createTextNode(level.next));
+        box.appendChild(up);
+      }
+    }
+    const got = level ? "You covered" : "You got";
+    const lost = level ? "You could also have discussed" : "You missed";
     const lists = make("div", "pr-points");
     const listOf = (title, items, cls) => {
       if (!items || !items.length) return;
@@ -1066,7 +1083,7 @@
     };
     if (Array.isArray(fb.evidence) && fb.evidence.length) {
       // Each mark scheme point with the words of the answer that met it.
-      const withQuote = (met) => fb.evidence.filter((e) => !!e.met === met).map((e) => {
+      const withQuote = (met) => fb.evidence.filter((e) => !!e.met === met && !isLevel(e.point)).map((e) => {
         const li = make("li", "", e.point);
         if (met && e.evidence) li.append(make("span", "pr-quote", `“${e.evidence}”`));
         // For a point missed: what the answer said about it instead (a definition the wrong way round, say).
@@ -1074,7 +1091,7 @@
         else if (!met && "said" in e) li.append(make("span", "pr-quote is-said", "Your answer does not mention this."));
         return li;
       });
-      for (const [title, met, cls] of [["You got", true, "pr-met"], ["You missed", false, "pr-missed"]]) {
+      for (const [title, met, cls] of [[got, true, "pr-met"], [lost, false, "pr-missed"]]) {
         const items = withQuote(met);
         if (!items.length) continue;
         const d = make("div", cls);
@@ -1085,8 +1102,8 @@
         lists.appendChild(d);
       }
     } else {
-      listOf("You got", fb.met, "pr-met");
-      listOf("You missed", fb.missed, "pr-missed");
+      listOf(got, (fb.met || []).filter((x) => !isLevel(x)), "pr-met");
+      listOf(lost, (fb.missed || []).filter((x) => !isLevel(x)), "pr-missed");
     }
     if (lists.children.length) box.appendChild(lists);
     if (fb.modelHtml) {
@@ -1163,9 +1180,14 @@
       if (fb.method && !fb.right) L.push("The marking: I used the right values but combined them the wrong way, so I got method marks only.");
     } else {
       L.push("", "MY ANSWER", cap(ans.text || "(no answer)", 2500));
+      if (fb.level) {
+        L.push("", `Marked with a levels-based scheme: Level ${fb.level.number} (${fb.level.min}-${fb.level.max} marks). ${fb.level.why || ""}`);
+        if (fb.level.next) L.push(`For the next level: ${fb.level.next}`);
+        L.push("The points below are indicative content, not all of which is required.");
+      }
       if (Array.isArray(fb.evidence) && fb.evidence.length) {
         L.push("", "THE MARKING, POINT BY POINT");
-        for (const e of fb.evidence) {
+        for (const e of fb.evidence.filter((x) => !isLevel(x.point))) {
           L.push(`${e.met ? "Met" : "Not met"}: ${e.point}${e.met && e.evidence ? ` (my words: "${e.evidence}")` : ""}${!e.met && e.said ? ` (I wrote: "${e.said}")` : ""}`);
         }
       } else {
